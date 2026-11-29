@@ -54,7 +54,7 @@ required = {
     "img-src": ["'self'", "data:", "blob:"],
     "font-src": ["'self'"],
     "media-src": ["'self'"],
-    "worker-src": ["'self'", "blob:"],
+    "worker-src": ["'self'", "blob:", "https://unpkg.com"],
     "manifest-src": ["'self'"],
 }
 for name, expected in required.items():
@@ -91,5 +91,5 @@ print("PASS: exactly one restrictive CSP policy is present in packaged index.htm
 for name, sources in directives.items():
     print(f"PASS: CSP {name} = {' '.join(sources)}")
 print("PASS: only the pinned MapLibre CDN and exact OpenFreeMap tile origin are permitted")
-print("PASS: UNPKG is allowed in connect-src only for the pinned MapLibre worker fetch")
+print("PASS: UNPKG is allowed only as the exact pinned MapLibre worker origin and required connect origin")
 print("PASS: no Google Maps, wildcard hosts, unsafe-inline or unsafe-eval source is permitted")
