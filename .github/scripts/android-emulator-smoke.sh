@@ -26,6 +26,12 @@ capture_diagnostics() {
     adb_cmd shell pidof "$PACKAGE" 2>&1 || true
     echo "--- resumed activity ---"
     adb_cmd shell dumpsys activity activities 2>&1 | grep -E 'mResumedActivity|topResumedActivity|Resumed:' || true
+    echo "--- connectivity state ---"
+    adb_cmd shell dumpsys connectivity 2>&1 | grep -E -C 2 'VALIDATED|INTERNET|WIFI|CELLULAR|NetworkAgentInfo|NetworkCapabilities' | tail -n 160 || true
+    echo "--- IP routes ---"
+    adb_cmd shell ip route 2>&1 || true
+    echo "--- DNS properties ---"
+    adb_cmd shell getprop 2>&1 | grep -E 'net\.dns[0-9]+' || true
   } >> "$EVIDENCE_FILE"
 }
 
@@ -65,6 +71,25 @@ if [ "$ready" != "true" ]; then
   echo "Emulator did not become ready"
   exit 1
 fi
+
+# Emulator images can boot with Wi-Fi/data disabled or airplane mode retained.
+# Explicitly restore connectivity before testing a WebView that must reach the
+# pinned MapLibre CDN and OpenFreeMap tile origin. Preserve network diagnostics
+# so an infrastructure failure is distinguishable from an application defect.
+echo "Restoring Android emulator network connectivity"
+adb_cmd shell settings put global airplane_mode_on 0 2>&1 || true
+adb_cmd shell cmd connectivity airplane-mode disable 2>&1 || true
+adb_cmd shell am broadcast -a android.intent.action.AIRPLANE_MODE --ez state false 2>&1 || true
+adb_cmd shell svc wifi enable 2>&1 || true
+adb_cmd shell svc data enable 2>&1 || true
+adb_cmd shell settings put global wifi_on 1 2>&1 || true
+sleep 10
+echo "--- emulator connectivity after network restore ---"
+adb_cmd shell dumpsys connectivity 2>&1 | grep -E -C 2 'VALIDATED|INTERNET|WIFI|CELLULAR|NetworkAgentInfo|NetworkCapabilities' | tail -n 160 || true
+echo "--- emulator IP routes ---"
+adb_cmd shell ip route 2>&1 || true
+echo "--- emulator DNS properties ---"
+adb_cmd shell getprop 2>&1 | grep -E 'net\.dns[0-9]+' || true
 
 adb_cmd shell input keyevent 82
 adb_cmd shell settings put global window_animation_scale 0
