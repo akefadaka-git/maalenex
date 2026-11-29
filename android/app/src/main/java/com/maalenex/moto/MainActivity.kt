@@ -93,6 +93,12 @@ class MainActivity : Activity() {
 
                 override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
                     val message = consoleMessage.message()
+                    if (consoleMessage.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                        android.util.Log.e(
+                            TAG,
+                            "WEBVIEW_JS_CONSOLE_ERROR source=${consoleMessage.sourceId()} line=${consoleMessage.lineNumber()} message=${message.take(600)}"
+                        )
+                    }
                     if (message.contains("Content Security Policy", ignoreCase = true) ||
                         message.contains("Refused to", ignoreCase = true)
                     ) {
