@@ -215,13 +215,17 @@ if type(payload["rootPresent"]) is not bool or payload["rootPresent"] is not Tru
 if type(payload["rootTextLength"]) is not int or payload["rootTextLength"] <= 0:
     fail("rootTextLength must be a positive integer")
 
+# Restrict WebView assertions to records emitted by this app process.
+# The workflow log also echoes this script, so scanning full_log would match
+# the assertion strings in the script itself and create a false positive.
+app_log = "\\n".join(line for line in full_log.splitlines() if pid_marker.search(line))
 for forbidden, label in (
     ("WEBVIEW_MAIN_FRAME_ERROR", "main-frame load error"),
     ("WEBVIEW_RENDERER_GONE", "WebView renderer loss"),
     ("FATAL EXCEPTION", "fatal Android exception"),
     ("WEBVIEW_CSP_VIOLATION", "Content Security Policy violation"),
 ):
-    if forbidden in full_log:
+    if forbidden in app_log:
         fail(f"{label} detected during smoke window")
 for line in full_log.splitlines():
     if pid in line and (
@@ -270,7 +274,7 @@ for field, minimum in (("vectorSourceCount", 1), ("markerCount", 4), ("interacti
         fail(f"MapLibre runtime {field} must be an integer >= {minimum}")
 if type(map_payload["selectedLocation"]) is not str or not map_payload["selectedLocation"]:
     fail("MapLibre marker interaction did not select a location")
-if "WEBVIEW_MAPLIBRE_CONSOLE_ERROR" in full_log:
+if "WEBVIEW_MAPLIBRE_CONSOLE_ERROR" in app_log:
     fail("MapLibre, WebGL or OpenFreeMap reported a console error")
 print("PASS: MapLibre GL JS initialized in the Android WebView")
 print("PASS: Liberty style loaded from OpenFreeMap")
