@@ -29,9 +29,14 @@ capture_diagnostics() {
     echo "--- connectivity state ---"
     adb_cmd shell dumpsys connectivity 2>&1 | grep -E -C 2 'VALIDATED|INTERNET|WIFI|CELLULAR|NetworkAgentInfo|NetworkCapabilities' | tail -n 160 || true
     echo "--- IP routes ---"
-    adb_cmd shell ip route 2>&1 || true
-    echo "--- DNS properties ---"
+    adb_cmd shell ip -4 route show table all 2>&1 || true
+    adb_cmd shell ip -6 route show table all 2>&1 || true
+    echo "--- DNS resolver ---"
+    adb_cmd shell dumpsys dnsresolver 2>&1 | tail -n 100 || true
+    echo "--- DNS properties and private DNS mode ---"
     adb_cmd shell getprop 2>&1 | grep -E 'net\.dns[0-9]+' || true
+    adb_cmd shell settings get global private_dns_mode 2>&1 || true
+    adb_cmd shell settings get global private_dns_specifier 2>&1 || true
   } >> "$EVIDENCE_FILE"
 }
 
@@ -79,7 +84,6 @@ fi
 echo "Restoring Android emulator network connectivity"
 adb_cmd shell settings put global airplane_mode_on 0 2>&1 || true
 adb_cmd shell cmd connectivity airplane-mode disable 2>&1 || true
-adb_cmd shell am broadcast -a android.intent.action.AIRPLANE_MODE --ez state false 2>&1 || true
 adb_cmd shell svc wifi enable 2>&1 || true
 adb_cmd shell svc data enable 2>&1 || true
 adb_cmd shell settings put global wifi_on 1 2>&1 || true
@@ -87,9 +91,21 @@ sleep 10
 echo "--- emulator connectivity after network restore ---"
 adb_cmd shell dumpsys connectivity 2>&1 | grep -E -C 2 'VALIDATED|INTERNET|WIFI|CELLULAR|NetworkAgentInfo|NetworkCapabilities' | tail -n 160 || true
 echo "--- emulator IP routes ---"
-adb_cmd shell ip route 2>&1 || true
-echo "--- emulator DNS properties ---"
+adb_cmd shell ip -4 route show table all 2>&1 || true
+adb_cmd shell ip -6 route show table all 2>&1 || true
+echo "--- emulator DNS resolver ---"
+adb_cmd shell dumpsys dnsresolver 2>&1 | tail -n 100 || true
+echo "--- emulator DNS properties and private DNS mode ---"
 adb_cmd shell getprop 2>&1 | grep -E 'net\.dns[0-9]+' || true
+adb_cmd shell settings get global private_dns_mode 2>&1 || true
+adb_cmd shell settings get global private_dns_specifier 2>&1 || true
+CONNECTIVITY_SNAPSHOT="$(adb_cmd shell dumpsys connectivity 2>&1 || true)"
+if ! printf '%s\n' "$CONNECTIVITY_SNAPSHOT" | grep -q 'VALIDATED' ||
+   ! printf '%s\n' "$CONNECTIVITY_SNAPSHOT" | grep -q 'INTERNET'; then
+  echo "Emulator network is not validated for Internet access after restoration"
+  exit 1
+fi
+echo "PASS: emulator network exposes INTERNET and VALIDATED capabilities"
 
 adb_cmd shell input keyevent 82
 adb_cmd shell settings put global window_animation_scale 0
