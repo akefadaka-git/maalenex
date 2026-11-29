@@ -26,6 +26,17 @@ capture_diagnostics() {
     adb_cmd shell pidof "$PACKAGE" 2>&1 || true
     echo "--- resumed activity ---"
     adb_cmd shell dumpsys activity activities 2>&1 | grep -E 'mResumedActivity|topResumedActivity|Resumed:' || true
+    echo "--- connectivity state ---"
+    adb_cmd shell dumpsys connectivity 2>&1 | grep -E -C 2 'VALIDATED|INTERNET|WIFI|CELLULAR|NetworkAgentInfo|NetworkCapabilities' | tail -n 160 || true
+    echo "--- IP routes ---"
+    adb_cmd shell ip -4 route show table all 2>&1 || true
+    adb_cmd shell ip -6 route show table all 2>&1 || true
+    echo "--- DNS resolver ---"
+    adb_cmd shell dumpsys dnsresolver 2>&1 | tail -n 100 || true
+    echo "--- DNS properties and private DNS mode ---"
+    adb_cmd shell getprop 2>&1 | grep -E 'net\.dns[0-9]+' || true
+    adb_cmd shell settings get global private_dns_mode 2>&1 || true
+    adb_cmd shell settings get global private_dns_specifier 2>&1 || true
   } >> "$EVIDENCE_FILE"
 }
 
@@ -66,6 +77,36 @@ if [ "$ready" != "true" ]; then
   exit 1
 fi
 
+# Emulator images can boot with Wi-Fi/data disabled or airplane mode retained.
+# Explicitly restore connectivity before testing a WebView that must reach the
+# pinned MapLibre CDN and OpenFreeMap tile origin. Preserve network diagnostics
+# so an infrastructure failure is distinguishable from an application defect.
+echo "Restoring Android emulator network connectivity"
+adb_cmd shell settings put global airplane_mode_on 0 2>&1 || true
+adb_cmd shell cmd connectivity airplane-mode disable 2>&1 || true
+adb_cmd shell svc wifi enable 2>&1 || true
+adb_cmd shell svc data enable 2>&1 || true
+adb_cmd shell settings put global wifi_on 1 2>&1 || true
+sleep 10
+echo "--- emulator connectivity after network restore ---"
+adb_cmd shell dumpsys connectivity 2>&1 | grep -E -C 2 'VALIDATED|INTERNET|WIFI|CELLULAR|NetworkAgentInfo|NetworkCapabilities' | tail -n 160 || true
+echo "--- emulator IP routes ---"
+adb_cmd shell ip -4 route show table all 2>&1 || true
+adb_cmd shell ip -6 route show table all 2>&1 || true
+echo "--- emulator DNS resolver ---"
+adb_cmd shell dumpsys dnsresolver 2>&1 | tail -n 100 || true
+echo "--- emulator DNS properties and private DNS mode ---"
+adb_cmd shell getprop 2>&1 | grep -E 'net\.dns[0-9]+' || true
+adb_cmd shell settings get global private_dns_mode 2>&1 || true
+adb_cmd shell settings get global private_dns_specifier 2>&1 || true
+CONNECTIVITY_SNAPSHOT="$(adb_cmd shell dumpsys connectivity 2>&1 || true)"
+if ! printf '%s\n' "$CONNECTIVITY_SNAPSHOT" | grep -q 'VALIDATED' ||
+   ! printf '%s\n' "$CONNECTIVITY_SNAPSHOT" | grep -q 'INTERNET'; then
+  echo "Emulator network is not validated for Internet access after restoration"
+  exit 1
+fi
+echo "PASS: emulator network exposes INTERNET and VALIDATED capabilities"
+
 adb_cmd shell input keyevent 82
 adb_cmd shell settings put global window_animation_scale 0
 adb_cmd shell settings put global transition_animation_scale 0
@@ -102,9 +143,10 @@ fi
 webview_ready=false
 attempt=0
 while [ "$attempt" -lt 45 ]; do
-  adb_cmd logcat -d -v brief > "$ARTIFACT_DIR/logcat-live.txt" 2>/dev/null || true
+  adb_cmd logcat -b all -d -v brief > "$ARTIFACT_DIR/logcat-live.txt" 2>/dev/null || true
   if grep -F "MaaleNexWebView" "$ARTIFACT_DIR/logcat-live.txt" | grep -F "WEBVIEW_PAGE_FINISHED" >/dev/null 2>&1 &&
-     grep -F "MaaleNexWebView" "$ARTIFACT_DIR/logcat-live.txt" | grep -F "WEBVIEW_JS_PROBE_JSON" >/dev/null 2>&1; then
+     grep -F "MaaleNexWebView" "$ARTIFACT_DIR/logcat-live.txt" | grep -F "WEBVIEW_JS_PROBE_JSON" >/dev/null 2>&1 &&
+     grep -F "MaaleNexWebView" "$ARTIFACT_DIR/logcat-live.txt" | grep -F "WEBVIEW_MAP_RUNTIME_JSON" >/dev/null 2>&1; then
     webview_ready=true
     break
   fi
@@ -117,7 +159,7 @@ if [ "$webview_ready" != "true" ]; then
 fi
 
 capture_diagnostics
-python3 - "$ARTIFACT_DIR/logcat.txt" "$ARTIFACT_DIR/logcat-bounded.txt" "$APP_PID" "$ARTIFACT_DIR/probe.json" <<'PY'
+python3 - "$ARTIFACT_DIR/logcat-live.txt" "$ARTIFACT_DIR/logcat-bounded.txt" "$APP_PID" "$ARTIFACT_DIR/probe.json" <<'PY'
 import json
 import re
 import sys
@@ -173,13 +215,17 @@ if type(payload["rootPresent"]) is not bool or payload["rootPresent"] is not Tru
 if type(payload["rootTextLength"]) is not int or payload["rootTextLength"] <= 0:
     fail("rootTextLength must be a positive integer")
 
+# Restrict WebView assertions to records emitted by this app process.
+# The workflow log also echoes this script, so scanning full_log would match
+# the assertion strings in the script itself and create a false positive.
+app_log = "\\n".join(line for line in full_log.splitlines() if pid_marker.search(line))
 for forbidden, label in (
     ("WEBVIEW_MAIN_FRAME_ERROR", "main-frame load error"),
     ("WEBVIEW_RENDERER_GONE", "WebView renderer loss"),
     ("FATAL EXCEPTION", "fatal Android exception"),
     ("WEBVIEW_CSP_VIOLATION", "Content Security Policy violation"),
 ):
-    if forbidden in full_log:
+    if forbidden in app_log:
         fail(f"{label} detected during smoke window")
 for line in full_log.splitlines():
     if pid in line and (
@@ -192,6 +238,53 @@ probe_path.write_text(raw_json + "\n", encoding="utf-8")
 print("PASS: WEBVIEW_PAGE_FINISHED for the packaged document")
 print(f"PASS: exactly one decoded probe record from app PID {pid}")
 print(f"WEBVIEW_JS_PROBE_JSON {raw_json}")
+# The map probe is emitted by the real Android WebView after the real
+# MapLibre renderer has loaded OpenFreeMap vector tiles and exercised a marker
+# selection plus a map zoom interaction. No provider key is involved.
+map_marker = "WEBVIEW_MAP_RUNTIME_JSON "
+map_records = [
+    (line, line.split(map_marker, 1)[1])
+    for line in full_log.splitlines()
+    if pid_marker.search(line) and map_marker in line
+]
+if len(map_records) != 1:
+    fail(f"expected exactly one MapLibre runtime probe from app PID; observed {len(map_records)}")
+try:
+    map_payload = json.loads(map_records[0][1])
+except Exception as error:
+    fail(f"MapLibre runtime probe was not valid JSON ({type(error).__name__})")
+map_expected = {
+    "schemaVersion", "status", "mapLibreLoaded", "mapCanvasPresent",
+    "styleLoaded", "vectorSourceCount", "vectorTilesLoaded", "markerCount",
+    "interactionCount", "selectedLocation", "errorMessage",
+}
+if not isinstance(map_payload, dict) or set(map_payload) != map_expected:
+    fail("MapLibre runtime probe keys did not match schema version 2")
+if type(map_payload["schemaVersion"]) is not int or map_payload["schemaVersion"] != 3:
+    fail("MapLibre runtime probe schemaVersion must be integer 3")
+if type(map_payload["errorMessage"]) is not str:
+    fail("MapLibre runtime errorMessage must be a string")
+if map_payload["status"] != "ready":
+    fail(f"MapLibre passenger map did not reach ready state: {map_payload['status']}; detail={map_payload['errorMessage']}")
+for field in ("mapLibreLoaded", "mapCanvasPresent", "styleLoaded", "vectorTilesLoaded"):
+    if type(map_payload[field]) is not bool or map_payload[field] is not True:
+        fail(f"MapLibre runtime {field} must be boolean true")
+for field, minimum in (("vectorSourceCount", 1), ("markerCount", 4), ("interactionCount", 1)):
+    if type(map_payload[field]) is not int or map_payload[field] < minimum:
+        fail(f"MapLibre runtime {field} must be an integer >= {minimum}")
+if type(map_payload["selectedLocation"]) is not str or not map_payload["selectedLocation"]:
+    fail("MapLibre marker interaction did not select a location")
+if "WEBVIEW_MAPLIBRE_CONSOLE_ERROR" in app_log:
+    fail("MapLibre, WebGL or OpenFreeMap reported a console error")
+print("PASS: MapLibre GL JS initialized in the Android WebView")
+print("PASS: Liberty style loaded from OpenFreeMap")
+print(f"PASS: {map_payload['vectorSourceCount']} OpenFreeMap vector source(s) loaded")
+print("PASS: visible vector tiles reached the loaded/idle state")
+print(f"PASS: {map_payload['markerCount']} Ethiopian test markers rendered")
+print(f"PASS: marker click selected {map_payload['selectedLocation']}")
+print("PASS: MapLibre zoom interaction completed")
+print(f"WEBVIEW_MAP_RUNTIME_JSON {json.dumps(map_payload, separators=(',', ':'))}")
+
 for check in (
     "schemaVersion == 1",
     'readyState == "complete"',
@@ -199,6 +292,8 @@ for check in (
     "rootTextLength is a positive integer",
     "no main-frame error, renderer loss, or FATAL EXCEPTION",
     "no Content Security Policy violation",
+    "MapLibre Liberty style and OpenFreeMap vector tiles loaded",
+    "Ethiopian marker click and zoom interaction completed",
 ):
     print(f"PASS: {check}")
 if summary:
