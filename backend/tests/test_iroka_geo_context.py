@@ -45,7 +45,8 @@ def build_request(*, evidence: tuple[PublishedGeoEvidence, ...] | None = None):
 def test_public_geo_request_is_minimized_and_bound_to_verified_evidence() -> None:
     request = build_request()
     assert request.tenant_id is None
-    assert request.data_classification == "PUBLIC"
+    assert request.data_classification == "INTERNAL"
+    assert request.context["geo_evidence_classification"] == "PUBLIC"
     assert request.capability == "geo.intelligence.recommend"
     assert request.context["geo_scope"] == "public_published"
     assert request.context["evidence_refs"] == "geo:route:verified-01"
