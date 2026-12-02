@@ -2,7 +2,6 @@ from email.message import EmailMessage
 from typing import ClassVar
 
 from app.core.config import settings
-
 from app.domains.identity import email_delivery
 
 
