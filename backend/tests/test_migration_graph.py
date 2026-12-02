@@ -15,13 +15,19 @@ def test_consolidated_migration_history_has_one_head() -> None:
     assert migration_scripts().get_heads() == ["0027_notification_outbox"]
 
 
-def test_platform_move_stream_joins_the_gis_head():
+def test_platform_move_stream_joins_the_iroka_enabled_gis_head():
     merge = migration_scripts().get_revision("0025_merge_gis_platform")
     assert merge is not None
     assert merge.down_revision == (
-        "0024_geo_provenance_licensing",
+        "0025_geo_iroka_public_evidence",
         "0015_move_ride_service_areas",
     )
+
+
+def test_iroka_evidence_migration_follows_provenance_and_licensing():
+    evidence = migration_scripts().get_revision("0025_geo_iroka_public_evidence")
+    assert evidence is not None
+    assert evidence.down_revision == "0024_geo_provenance_licensing"
 
 
 def test_platform_service_chain_starts_at_shared_foundation():
@@ -88,6 +94,7 @@ def test_publication_views_follow_mitp_backfill() -> None:
     publication = migration_scripts().get_revision("0022_geo_publication_views")
     assert publication is not None
     assert publication.down_revision == "0021_mitp_tracking_to_geo"
+
 
 def test_tenant_rls_follows_publication_views() -> None:
     rls = migration_scripts().get_revision("0023_geo_tenant_rls_permissions")
