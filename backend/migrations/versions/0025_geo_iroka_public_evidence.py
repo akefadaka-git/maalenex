@@ -98,7 +98,12 @@ WHERE ds.verification_status = 'verified'
   AND ds.license_reviewed_at IS NOT NULL
   AND NULLIF(pg_catalog.btrim(ds.license_reviewed_by), '') IS NOT NULL
   AND NULLIF(pg_catalog.btrim(ds.license_identifier), '') IS NOT NULL
+  AND pg_catalog.length(ds.license_identifier) <= 64
   AND ds.is_synthetic = false
+  AND ST_GeometryType(f.geom) IN (
+      'ST_Point', 'ST_LineString', 'ST_MultiLineString',
+      'ST_Polygon', 'ST_MultiPolygon'
+  )
   AND ds.publication_eligible = true
   AND p.status = 'published'
   AND p.revoked_at IS NULL
