@@ -1,4 +1,5 @@
 """Governed lifecycle metadata for private cargo delivery evidence."""
+# ruff: noqa: I001
 from datetime import datetime
 from uuid import UUID, uuid4
 
