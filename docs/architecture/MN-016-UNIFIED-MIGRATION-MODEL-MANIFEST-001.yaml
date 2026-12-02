@@ -188,3 +188,278 @@ a2_disposition:
   status: "PARTIAL_NOT_CLOSED"
   a3_authorized: false
   a5_authorized: false
+
+
+# Read-only A2 ownership coverage refresh (2026-12-02).
+# Coverage status distinguishes an observed ORM mapping from a SQL-first
+# exception or an unresolved mapping. This matrix is not migration authority.
+model_ownership_coverage:
+  assessment_status: "PARTIAL; NOT A COMPLETE INTEGRATED GRAPH"
+  registry_design:
+    target: "D3=C domain-owned manifests feeding one deterministic central registry"
+    implementation_status: "NOT IMPLEMENTED; candidate branches contain divergent monolithic registries"
+    evidence:
+      pr9_registry_blob: "8156d005d77d0244bcc25d93106f7689a5213b29"
+      pr17_registry_blob: "48c78442410b81af0456a674c93321ee54144be6"
+      passenger_registry_blob: "bb72ab9926c06d2085bbd9e5c70b48c1ce6c262b"
+      gis_registry_blob: "de92fc96e010bfe5dac05aa8832d2cdffca77bf9"
+      cargo_registry_blob: "c24eb5c6231c3aabc6559e3bfde38e0c4ae0928c"
+    findings:
+      - "PR9 registry imports staff identity, platform accounts, core passenger/operator domains and Platform models; it does not import Location or Move models."
+      - "PR17 registry adds Location and Move imports but still does not import the complete Passenger/GIS/Cargo model set."
+      - "Passenger PR43 registry imports passenger identity, notification, support/report and wallet modules, but omits Platform/Move/Location and MITP legacy modules."
+      - "GIS candidate registry imports the GIS-era application modules but does not map the three legacy MITP source tables as ORM models."
+      - "Cargo registries progressively add dispatch, carrier and evidence modules but remain a separate branch copy."
+      - "No domain-owned manifest inventory or single integrated import-once registry is evidenced."
+  streams:
+    passenger_mitp_gis:
+      migration_to_model:
+        - revisions: ["0008_wallet_double_entry_ledger"]
+          tables: ["ledger_accounts", "ledger_transactions", "ledger_postings"]
+          owner: "Wallet"
+          models: ["LedgerAccount", "LedgerTransaction", "LedgerPosting"]
+          module: "app.domains.wallet.models"
+          status: "MAPPED; module and table names observed"
+          model_blob: "68271e54f955f134affd0dcf85f671c2b008cb50"
+        - revisions: ["0009_passenger_identity"]
+          tables: ["passenger_accounts", "passenger_credentials", "passenger_sessions", "passenger_login_attempts"]
+          owner: "Passenger Identity"
+          models: ["PassengerAccount", "PassengerCredential", "PassengerSession", "PassengerLoginAttempt"]
+          module: "app.domains.identity.passenger_models"
+          status: "MAPPED; migration and model names observed"
+          model_blob: "cec04563838f3fb0b2c836f8abdb71b3e2aa2f5c"
+        - revisions: ["0010_passenger_support_cases"]
+          tables: ["passenger_support_cases"]
+          owner: "Passenger Support"
+          models: ["PassengerSupportCase"]
+          module: "app.domains.support.passenger_models"
+          status: "MAPPED; migration and model names observed"
+          model_blob: "414775183f7a775fec90f201ee05945831839203"
+        - revisions: ["0011_passenger_reports"]
+          tables: ["passenger_reports", "passenger_report_attachments"]
+          owner: "Passenger Reports"
+          models: ["PassengerReport", "PassengerReportAttachment"]
+          module: "app.domains.support.report_models"
+          status: "MODEL MAPPING OBSERVED; exact migration source path could not be re-fetched on the candidate ref"
+          model_blob: "8c6c8dbd9fe252c89d0d2b0a8522e7698ab2ee0f"
+        - revisions: ["0012_passenger_wallet"]
+          tables: ["ledger_accounts"]
+          owner: "Wallet"
+          models: ["LedgerAccount"]
+          module: "app.domains.wallet.models"
+          status: "MAPPED; index/constraint-only change, no new table"
+          model_blob: "68271e54f955f134affd0dcf85f671c2b008cb50"
+        - revisions: ["0013_passenger_notifications"]
+          tables: ["passenger_notifications", "passenger_notification_preferences"]
+          owner: "Passenger Notifications"
+          models: ["PassengerNotification", "PassengerNotificationPreference"]
+          module: "app.domains.notifications.models"
+          status: "MAPPED; migration and model names observed"
+          model_blob: "1b33831aeced08592345fce0e9e473dc04a98a12"
+        - revisions: ["0014_verified_booking_ownership"]
+          tables: ["bookings"]
+          owner: "Bookings"
+          models: ["existing Booking mapping; ownership columns added"]
+          module: "app.domains.bookings.models"
+          status: "MAPPING EXPECTED FROM REGISTERED DOMAIN; exact model source not re-fetched in this pass"
+        - revisions: ["0015_scheduler_operations_rbac"]
+          tables: ["scheduler_leases", "scheduler_runs"]
+          owner: "Operations"
+          models: ["SchedulerLease", "SchedulerRun"]
+          module: "app.domains.operations.models"
+          status: "MAPPED; migration and model names observed"
+          model_blob: "d847e9c53b7a56cb69f52687ccf28d77efbe1bbd"
+        - revisions: ["0016_fleet_compliance"]
+          tables: ["fleet compliance objects; exact table inventory not re-fetched"]
+          owner: "Fleet"
+          models: ["Fleet model inventory not reconciled to this revision"]
+          module: "app.domains.fleet.models"
+          status: "UNRESOLVED; migration source could not be fetched on the candidate ref"
+        - revisions: ["0017_passenger_map_geometry", "0018_koybe_boarding_point"]
+          tables: ["locations", "routes", "terminals"]
+          owner: "Passenger/GIS"
+          models: ["Location", "Terminal", "Route", "RouteStop"]
+          module: "app.domains.catalog.models"
+          status: "MAPPED TO LEGACY PUBLIC TABLES; 0017 alters geometry fields and 0018 seeds the Koybe location/terminal"
+          model_blob: "0674191323445f18a650fc232b6de67b0177d0c5"
+        - revisions: ["0019_merge_passenger_mitp"]
+          tables: []
+          owner: "Passenger/MITP graph join"
+          models: []
+          status: "MERGE REVISION; no table/model ownership implied"
+        - revisions: ["0020_canonical_postgis_schema"]
+          tables: ["geo.data_sources", "geo.locations", "geo.terminals", "geo.routes", "geo.route_stops", "geo.route_versions", "geo.boundaries", "geo.roads", "geo.devices", "geo.device_vehicle_assignments", "geo.vehicle_positions", "geo.publications"]
+          owner: "GIS"
+          models: []
+          status: "INTENTIONAL SQL-FIRST GEO SCHEMA; no ORM model mapping evidenced; retain explicit exception and document metadata boundary"
+          migration_blob: "dae4c23375157f85eba672ee0a3995d2a44ffaf9"
+        - revisions: ["0021_mitp_tracking_to_geo"]
+          tables: ["geo.legacy_tracking_quarantine"]
+          owner: "GIS/MITP"
+          models: []
+          status: "SQL-FIRST BACKFILL/QUARANTINE; legacy source tables remain intact as rollback/evidence sources"
+          migration_blob: "4d5212e75369d1915fdc11d3dfb75b3e05856471"
+        - revisions: ["0022_geo_publication_views"]
+          tables: ["sanitized public spatial views and reader roles"]
+          owner: "GIS"
+          models: []
+          status: "SQL VIEWS/ROLES; not ORM entities"
+          migration_blob: "5c738a9574ba5e54291ba0687e858bd0184b2105"
+        - revisions: ["0023_geo_tenant_rls_permissions"]
+          tables: ["geo_audit.events", "tenant RLS policies and permissions"]
+          owner: "GIS/Security"
+          models: []
+          status: "SQL-FIRST AUDIT/RLS/PERMISSION OBJECTS; not ORM entities"
+          migration_blob: "e9c0a440b69264c86689879e91f336cbb45e5bce"
+        - revisions: ["0024_geo_provenance_licensing"]
+          tables: ["geo.source_evidence"]
+          owner: "GIS/Provenance"
+          models: []
+          status: "SQL-FIRST PROVENANCE/LICENSING OBJECT; not ORM entity"
+          migration_blob: "4b970b9baf48c476b1601bd230e78b1c215ae313"
+      legacy_mitp_exceptions:
+        revision: "0008_mitp_tracking"
+        tables: ["tracking_devices", "vehicle_device_assignments", "vehicle_telemetry"]
+        models: []
+        status: "LEGACY SOURCE TABLES; no MITP ORM model imports observed in central registry"
+        treatment: "explicit migration/backfill/rollback exception; never silently count as ORM-covered"
+        migration_blob: "1b107288a1dca52e78e926b9fe82da00524ef4e2"
+    platform_move:
+      migration_to_model:
+        - revisions: ["0008_platform_service_registry"]
+          tables: ["platform_services", "service_areas", "service_area_availability"]
+          owner: "Platform"
+          models: ["PlatformService", "ServiceArea", "ServiceAreaAvailability"]
+          module: "app.domains.platform.models"
+          status: "MAPPED"
+          migration_blob: "cd3dfe80b5b022c6e3f4958152b83839b64df7fa"
+          model_blob: "4f7bffae7d1155b7d993047b63deee5c1a3a24a4"
+        - revisions: ["0009_service_roles"]
+          tables: ["service_role_assignments"]
+          owner: "Platform Authorization"
+          models: ["ServiceRoleAssignment"]
+          module: "app.domains.platform.models"
+          status: "MAPPED"
+          migration_blob: "0de2f78f6fd90de6f5979a4518f4242c9bd2294e"
+          model_blob: "4f7bffae7d1155b7d993047b63deee5c1a3a24a4"
+        - revisions: ["0010_accounts_trust"]
+          tables: ["platform_accounts", "account_identifiers", "account_credentials", "account_service_role_assignments", "trust_verification_cases", "trust_evidence", "trust_review_events"]
+          owner: "Platform Identity/Trust"
+          models: ["PlatformAccount", "AccountIdentifier", "AccountCredential", "AccountServiceRoleAssignment", "TrustVerificationCase", "TrustEvidence", "TrustReviewEvent"]
+          module: "app.domains.identity.accounts"
+          status: "MAPPED"
+          migration_blob: "4be1771696fd5a6f95a16b9da612dbe387038685"
+          model_blob: "7f62132d15b4e7afb27eb295973f41c2f234001e"
+        - revisions: ["0011_account_identity_lifecycle"]
+          tables: ["account_sessions", "account_challenges", "account_login_attempts"]
+          owner: "Platform Identity"
+          models: ["AccountSession", "AccountChallenge", "AccountLoginAttempt"]
+          module: "app.domains.identity.accounts"
+          status: "MAPPED"
+          migration_blob: "9a41390a5b889b529653b93967cc378457a86a3d"
+          model_blob: "7f62132d15b4e7afb27eb295973f41c2f234001e"
+        - revisions: ["0012_challenge_resend"]
+          tables: ["account_challenge_requests"]
+          owner: "Platform Identity"
+          models: []
+          module: "app.domains.identity.accounts"
+          status: "UNMAPPED IN INSPECTED MODEL MODULE; no AccountChallengeRequest class observed"
+          migration_blob: "8fad9857fd419946ff25881014884c7bfb6818f5"
+          model_blob: "7f62132d15b4e7afb27eb295973f41c2f234001e"
+        - revisions: ["0013_location_consent"]
+          tables: ["location_consents", "location_sessions", "synthetic_location_samples"]
+          owner: "Location Consent"
+          models: ["LocationConsent", "LocationSession", "SyntheticLocationSample"]
+          module: "app.domains.location.models"
+          status: "MAPPED"
+          model_blob: "7a194c0ddf249619eaf1685200a1fd6914ed1014"
+        - revisions: ["0014_move_rides", "0015_move_ride_service_areas"]
+          tables: ["move_rides"]
+          owner: "Move"
+          models: ["MoveRide"]
+          module: "app.domains.move.models"
+          status: "MAPPED; 0015 adds pickup/dropoff area codes to the existing MoveRide mapping"
+          model_blob: "e76b4917902ce3e2fc91204d8f3b1c3090459836"
+      integration_findings:
+        - "PR9 registry blob 8156d005d77d0244bcc25d93106f7689a5213b29 imports Platform models but not Location/Move."
+        - "PR17 registry blob 48c78442410b81af0456a674c93321ee54144be6 adds Location/Move but its branch ancestry diverges from PR9."
+        - "account_challenge_requests has no corresponding mapped class in the inspected accounts.py module; determine whether another module owns it or the table is intentionally Core-only before A2 closure."
+    cargo:
+      migration_to_model:
+        - revisions: ["0019_cargo_consignments"]
+          tables: ["cargo_consignments"]
+          owner: "Cargo Consignments"
+          models: ["CargoConsignment"]
+          module: "app.domains.cargo.models"
+          status: "MAPPED"
+          migration_blob: "8ae6264e55cd516393eb0985b1eeaa90e9636994"
+          model_blob: "45844cac3a126389bd1127e66e7819cac7a1808c"
+        - revisions: ["0020_cargo_dispatch_tracking"]
+          tables: ["cargo_dispatches", "cargo_tracking_events"]
+          owner: "Cargo Dispatch"
+          models: ["CargoDispatch", "CargoTrackingEvent"]
+          module: "app.domains.cargo.dispatch"
+          status: "MAPPED"
+          migration_blob: "4600e7c440e949b38eed2c8a5c43a12cdae3b7a7"
+          model_blob: "5455798cf5288b9ae3fb874e0a3cf172f859e114"
+        - revisions: ["0021_carrier_ops_delivery"]
+          tables: ["carrier_operational_profiles", "cargo_delivery_proofs", "cargo_exception_cases"]
+          owner: "Cargo Carrier Operations"
+          models: ["CarrierOperationalProfile", "CargoDeliveryProof", "CargoExceptionCase"]
+          module: "app.domains.cargo.carrier_operations"
+          status: "MAPPED"
+          migration_blob: "682462db94970f18e5fb17bc08d458db740c21ad"
+          model_blob: "1cb5dbbf06977d424a14d4efebcc4cd5734346f1"
+        - revisions: ["0022_cargo_evidence_lifecycle"]
+          tables: ["cargo_delivery_evidence", "cargo_delivery_evidence_holds", "cargo_delivery_evidence_deletion_requests", "cargo_delivery_evidence_access_grants", "cargo_delivery_evidence_retention_policies"]
+          owner: "Cargo Evidence Lifecycle"
+          models: ["CargoDeliveryEvidence", "CargoDeliveryEvidenceHold", "CargoDeliveryEvidenceDeletionRequest", "CargoDeliveryEvidenceAccessGrant", "CargoDeliveryEvidenceRetentionPolicy"]
+          module: "app.domains.cargo.evidence_lifecycle"
+          status: "MAPPED"
+          migration_blob: "0e2705a7c551cbd5c7bde7d33b36e03c193d14f5"
+          model_blob: "d8cd6d25316fff4102c70abdbd9920167c723482"
+        - revisions: ["0023_evidence_hold_review"]
+          tables: ["cargo_delivery_evidence_holds"]
+          owner: "Cargo Evidence Lifecycle"
+          models: ["CargoDeliveryEvidenceHold"]
+          module: "app.domains.cargo.evidence_lifecycle"
+          status: "MAPPED; adds review escalation timestamp to existing hold model"
+          migration_blob: "92e60d0018727cfc97ade420bdb8116e59055d89"
+        - revisions: ["0024_cargo_legal_retention"]
+          tables: ["cargo_delivery_evidence", "cargo_delivery_evidence_holds"]
+          owner: "Cargo Legal Retention"
+          models: ["CargoDeliveryEvidence", "CargoDeliveryEvidenceHold"]
+          status: "CONFLICTING ALTERNATIVES; PR50 and PR51 use the same revision ID with different migration/model contracts; no selected mapping"
+          alternatives:
+            pr50:
+              migration_blob: "0af064ccfcdb210066532e10221307cd3a4450a0"
+              model_blob: "022feb4e3d45a1174eaf8b1ed24689b2749d0e65"
+              next_revision: "0025_audit_tombstone_review"
+            pr51:
+              migration_blob: "e0c5bda100293c294ce6838c79a7a20256165591"
+              model_blob: "3de847294781b845bddd1e52b5d453e60ec92ea9"
+              next_revisions: ["0025_cargo_evidence_rights", "0026_evidence_dpo_controls"]
+        - revisions: ["0025_cargo_evidence_rights"]
+          tables: ["cargo_delivery_evidence_rights_requests"]
+          owner: "Cargo Data Subject Rights"
+          models: []
+          status: "UNMAPPED IN INSPECTED PR51 evidence_lifecycle.py; PR51 adds a new table without an observed mapped class"
+          migration_blob: "d60540f79422a9f5eff9a4dc4aa5cf816d88b668"
+        - revisions: ["0025_audit_tombstone_review", "0026_evidence_dpo_controls"]
+          tables: ["cargo_delivery_evidence"]
+          owner: "Cargo Audit/DPO Controls"
+          models: ["CargoDeliveryEvidence"]
+          status: "COLUMN-ONLY ALTERATIONS; model class contains corresponding candidate fields, but branches remain mutually exclusive alternatives"
+          migration_blob_pr50: "579a6889772eac5a6bf55bf7ce1cad0d549428ed"
+          migration_blob_pr51: "ae5a5e851f5f55c9f6b8f3464ce62d4b7ec02c5c"
+      registry:
+        module_imports: ["cargo.models", "cargo.dispatch", "cargo.carrier_operations", "cargo.evidence_lifecycle"]
+        observed_blob: "c24eb5c6231c3aabc6559e3bfde38e0c4ae0928c"
+        status: "MODULE IMPORTS OBSERVED; not a D3=C domain-manifest implementation"
+  unresolved_coverage:
+    - "Passenger 0011 migration source file path and 0016 fleet migration declarations require exact-ref recovery before marking fully verified."
+    - "Platform 0012 account_challenge_requests needs a mapped owner/class or explicit Core-only exception."
+    - "Cargo PR51 0025 cargo_delivery_evidence_rights_requests needs a mapped model or an explicit SQL/Core-only exception."
+    - "MITP legacy source tables and GIS geo schema remain deliberate SQL-first exceptions and require explicit ownership/metadata contracts."
+    - "No integrated selected branch exists; therefore there is no authoritative union of all model imports or complete global migration-to-model coverage proof."
+  exit_status: "PARTIAL_NOT_COMPLETE; A2 remains open"
