@@ -148,6 +148,7 @@ jobs:
           migrations/versions/0015_scheduler_operations_rbac.py
           scripts/seed_synthetic_admin.py
           app/integrations/iroka_geo.py
+          tests/test_iroka_geo_maps_compatibility.py
           tests/test_iroka_geo_context.py
       - name: Backend tests
         run: python -m pytest -q
