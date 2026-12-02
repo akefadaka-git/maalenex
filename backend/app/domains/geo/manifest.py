@@ -14,6 +14,7 @@ SQL_FIRST_OBJECTS = {
     "geo_audit.events": "Append-only GIS audit relation is SQL-first.",
     "geo.publication_views": "GIS publication views are SQL-first.",
     "geo.source_evidence": "GIS provenance evidence relation is SQL-first.",
+    "geo_public.iroka_evidence": "Sanitized, time-bounded public evidence view for the IROKA adapter is SQL-first.",
     "database.roles": "Database roles are migration-managed SQL objects.",
     "database.grants": "Database grants are migration-managed SQL objects.",
     "database.rls_policies": "Tenant RLS policies are migration-managed SQL objects.",
