@@ -1,0 +1,133 @@
+# MN-016 — Unified Migration and Model Ownership Manifest (A2 snapshot)
+# Format: YAML 1.2
+# Purpose: machine-readable inventory of known ancestry and ownership evidence.
+# This is NOT an Alembic versions file and MUST NOT be consumed by migration tooling.
+# Unknown parents/tips are deliberately null; do not infer them from numeric filenames.
+schema_version: "1.0"
+artifact: "MN-016-UNIFIED-MIGRATION-MODEL-MANIFEST-001"
+assessment_date: "2026-12-02"
+repository: "akefadaka-git/maalenex"
+canonical_main_sha: "c988b9d2a3b09c831daa4f1d17fa3b75f69e7e78"
+branch: "docs/mn-008-012-a2-completion"
+status: "A2_INVENTORY_PARTIAL_NOT_INTEGRATION_AUTHORITY"
+governance:
+  owner_decisions:
+    cargo_retention: "D1=C replacement design; preserve PR #50/#51 as competing historical evidence"
+    topology: "D2=A conditional three-stream topology"
+    model_registry: "D3=C domain-owned manifests feeding one central registry"
+    candidate_branch: "D5=A select only after A2 closure and separate A3 authorization"
+  prohibited:
+    - "Do not execute this file as migration configuration."
+    - "Do not merge, rebase, cherry-pick or renumber source migrations during A2."
+    - "Do not infer unknown revision parents or select unresolved branch tips."
+    - "Do not run migrations or connect to production databases."
+streams:
+  passenger_mitp_gis:
+    branch: "feat/a3-canonical-postgis-integration"
+    observed_head: "3c3eeb7a211e4978f95140e36f7f4da5d9e52c67"
+    code_verification_commit: "9750d2cba123a7c2567ef5c9bce3511f9ce0382e"
+    verification:
+      workflow_run_id: "45720048934"
+      workflow_run_number: 822
+      scope: "code_verification_commit_only; later branch head differs by documentation-only commits"
+      backend: "38_passed_31_skipped"
+      frontend: "8_passed_build_passed"
+      migration: "upgrade_downgrade_to_base_clean_reupgrade_passed"
+    migrations:
+      - {revision: "0008_wallet_double_entry_ledger", parent: null, note: "Parent not asserted by this manifest"}
+      - {revision: "0008_mitp_tracking", parent: null, note: "Separate MITP root; parent not asserted"}
+      - {revision: "0018_koybe_boarding_point", parent: null, note: "Passenger lineage; full intermediate chain in source"}
+      - {revision: "0019_merge_passenger_mitp", parents: ["0018_koybe_boarding_point", "0008_mitp_tracking"], owner: "passenger_mitp_merge"}
+      - {revision: "0020_canonical_postgis_schema", parent: "0019_merge_passenger_mitp", owner: "GIS"}
+      - {revision: "0021_mitp_tracking_to_geo", parent: "0020_canonical_postgis_schema", owner: "GIS/MITP"}
+      - {revision: "0022_geo_publication_views", parent: "0021_mitp_tracking_to_geo", owner: "GIS"}
+      - {revision: "0023_geo_tenant_rls_permissions", parent: "0022_geo_publication_views", owner: "GIS"}
+      - {revision: "0024_geo_provenance_licensing", parent: "0023_geo_tenant_rls_permissions", owner: "GIS"}
+    model_registry:
+      observed_blob: "de92fc96e010bfe5dac05aa8832d2cdffca77bf9"
+      status: "central_import_registry_observed; not yet D3=C hybrid manifest architecture"
+  platform_move:
+    pr_9:
+      branch: "feat/a3-maalenex-shared-platform-foundation"
+      observed_head: "bfa99939f220502d1d680f29044bc59aff602af2"
+      state: "open_draft"
+    pr_17:
+      branch: "fix/critical-location-consent-ci"
+      observed_head: "51193cc7635853f9da3da0de1ba34eb12771185e"
+      state: "open_draft"
+      recorded_base_sha: "f5fd9a0c0a894b1dc5810e61eb23d21b44c2b611"
+      current_base_branch_sha: "5038b8cfd83a64d7e6ce43260b8dbb031444fd25"
+      relation_to_pr_9_head: "63_ahead_1_behind"
+    migrations:
+      - {revision: "0008_platform_service_registry", parent: null, note: "Independent platform lineage; exact parent not asserted"}
+      - {revision: "0012_account_challenge_resend_limits", parent: null, note: "Intermediate chain endpoint; inspect source before integration"}
+      - {revision: "0013_location_consent_sessions", parent: null, note: "Parent must be refreshed from exact selected branch tip"}
+      - {revision: "0014_move_rides", parent: null, note: "Parent must be refreshed from exact selected branch tip"}
+      - {revision: "0015_move_ride_service_areas", parent: null, note: "PR #17 adds this migration; exact parent must be refreshed"}
+    model_registry:
+      observed_blob: "48c78442410b81af0456a674c93321ee54144be6"
+      status: "separate_platform_registry; not yet D3=C hybrid manifest architecture"
+    integration_status: "DIVERGENT_BRANCH_ANCESTRY_REQUIRES_REFRESH"
+  cargo:
+    lineage:
+      - {revision: "0019_cargo_consignments", parent: "0018_koybe_boarding_point", pr: 45, head: "c2debf278e682f850c13a9866722376548bc792f"}
+      - {revision: "0020_cargo_dispatch_tracking", parent: "0019_cargo_consignments", pr: 46, head: "f0f221ce0ea2226c5f2fd2d8ec519c3b2e03a59b"}
+      - {revision: "0021_carrier_ops_delivery", parent: "0020_cargo_dispatch_tracking", pr: 47, head: "7ca507c5fc6e5aec05e6039a869b170abb616990"}
+      - {revision: "0022_cargo_evidence_lifecycle", parent: null, pr: 49, head: "3662887098211ac9f0b6c4ee3c4eb2401529f74b", note: "Known sequence; exact parent recorded in MN-013 as previous Cargo revision"}
+      - {revision: "0023_evidence_hold_review", parent: null, pr: 49, head: "3662887098211ac9f0b6c4ee3c4eb2401529f74b", note: "Exact parent must be read from migration file before A3"}
+    retention_alternatives:
+      - pr: 50
+        head: "73fee61613e533bd75d1e7e85db8689ee1a4799b"
+        revision: "0024_cargo_legal_retention"
+        parent: "0023_evidence_hold_review"
+        next_revision: "0025_audit_tombstone_review"
+        ci: "exact_head_not_verified"
+        disposition: "preserve_historical_do_not_merge_unchanged"
+      - pr: 51
+        head: "b81e788b55bb5c988d77412ce54f483106675e82"
+        revision: "0024_cargo_legal_retention"
+        parent: "0023_evidence_hold_review"
+        next_revisions: ["0025_cargo_evidence_rights", "0026_cargo_evidence_dpo_controls"]
+        ci:
+          workflow_run_id: "45056584444"
+          workflow_run_number: 691
+          result: "success"
+          tests: "155_passed_9_skipped"
+        disposition: "preserve_historical_do_not_merge_unchanged"
+    replacement:
+      specification: "MN-014-CARGO-CANONICAL-RETENTION-ARCHITECTURE-001"
+      implementation_revision: null
+      status: "DESIGN_ONLY_NOT_IMPLEMENTED"
+    model_registry:
+      observed_blob: "c24eb5c6231c3aabc6559e3bfde38e0c4ae0928c"
+      status: "separate_cargo_registry; not yet D3=C hybrid manifest architecture"
+model_registry_target:
+  pattern: "domain_owned_manifests_plus_one_deterministic_central_registry"
+  requirements:
+    - "Each domain owns a declarative manifest of model modules."
+    - "Central registry imports each model exactly once."
+    - "Duplicate table/model declarations fail validation."
+    - "Every mapped table has metadata and tenant/ownership classification."
+    - "Migration-to-model coverage matrix is generated and checked."
+    - "Geo SQL-first objects and the three legacy MITP source tables are explicitly documented exceptions."
+    - "Import order is deterministic and circular imports fail CI."
+  implementation_status: "NOT_IMPLEMENTED"
+integration:
+  selected_branch: null
+  selected_stream_tips: null
+  final_merge_revision: null
+  intended_heads: "one_after_graph_join"
+  checks_required:
+    - "Refresh exact refs, PR heads, base ancestry and migration blobs for all streams."
+    - "Unique revision identifiers across selected graph."
+    - "Every parent exists; no cycles; no unintended heads."
+    - "Document graph merge nodes and exact parent arrays."
+    - "Downgrade/re-upgrade implications reviewed; irreversible data operations identified."
+    - "Model manifests import once; no duplicate tables; metadata completeness passes."
+    - "Migration-to-model coverage is complete."
+    - "One exact integrated SHA passes backend, frontend, migration, security and end-to-end tests."
+  status: "NOT_VERIFIED"
+a2_disposition:
+  status: "PARTIAL_NOT_CLOSED"
+  a3_authorized: false
+  a5_authorized: false
