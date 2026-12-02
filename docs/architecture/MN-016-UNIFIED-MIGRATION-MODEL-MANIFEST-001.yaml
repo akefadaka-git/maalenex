@@ -65,15 +65,20 @@ streams:
       current_base_branch_sha: "5038b8cfd83a64d7e6ce43260b8dbb031444fd25"
       relation_to_pr_9_head: "63_ahead_1_behind"
     migrations:
-      - {revision: "0008_platform_service_registry", parent: null, note: "Independent platform lineage; exact parent not asserted"}
-      - {revision: "0012_account_challenge_resend_limits", parent: null, note: "Intermediate chain endpoint; inspect source before integration"}
-      - {revision: "0013_location_consent_sessions", parent: null, note: "Parent must be refreshed from exact selected branch tip"}
-      - {revision: "0014_move_rides", parent: null, note: "Parent must be refreshed from exact selected branch tip"}
+      - {revision: "0008_platform_service_registry", parent: "0007_operator_invites_support", pr: 9, migration_blob: "cd3dfe80b5b022c6e3f4958152b83839b64df7fa"}
+      - {revision: "0009_service_roles", parent: "0008_platform_service_registry", pr: 9, migration_blob: "0de2f78f6fd90de6f5979a4518f4242c9bd2294e"}
+      - {revision: "0010_accounts_trust", parent: "0009_service_roles", pr: 9, migration_blob: "4be1771696fd5a6f95a16b9da612dbe387038685"}
+      - {revision: "0011_account_identity_lifecycle", parent: "0010_accounts_trust", pr: 9, migration_blob: "9a41390a5b889b529653b93967cc378457a86a3d"}
+      - {revision: "0012_challenge_resend", parent: "0011_account_identity_lifecycle", pr: 9, migration_blob: "8fad9857fd419946ff25881014884c7bfb6818f5"}
+      - {revision: "0013_location_consent", parent: "0012_challenge_resend", pr: 17, migration_blob: "e1573e288ac48491bbea6966d748208c39f035b4"}
+      - {revision: "0014_move_rides", parent: "0013_location_consent", pr: 17, migration_blob: "e4808acec1559d3c72237f2d6757fce232887712"}
       - {revision: "0015_move_ride_service_areas", parent: "0014_move_rides", pr: 17, migration_blob: "72ed2be4890b7e5cf43caabf3e1729d12061a643"}
     model_registry:
       observed_blob: "48c78442410b81af0456a674c93321ee54144be6"
-      status: "separate_platform_registry; not yet D3=C hybrid manifest architecture"
-    integration_status: "DIVERGENT_BRANCH_ANCESTRY_REQUIRES_REFRESH"
+      status: "location/Move registry imports location and Move; omits several Platform models present in PR9 registry"
+      comparison_blob_pr9: "8156d005d77d0244bcc25d93106f7689a5213b29"
+      comparison_finding: "PR9 registry imports platform models but not location/Move; PR17 registry adds location/Move; reconcile imports and domain manifests in one integrated registry"
+    integration_status: "MIGRATION_REVISION_CHAIN_COMPATIBLE; SOURCE_BRANCH_ANCESTRY_DIVERGENT; REGISTRY_RECONCILIATION_REQUIRED"
   cargo:
     lineage:
       - {revision: "0019_cargo_consignments", parent: "0018_koybe_boarding_point", pr: 45, head: "c2debf278e682f850c13a9866722376548bc792f"}
