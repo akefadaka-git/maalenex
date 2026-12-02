@@ -7,6 +7,7 @@ from app.db.base import Base
 MANIFEST_MODULES = (
     "app.domains.audit.manifest",
     "app.domains.bookings.manifest",
+    "app.domains.cargo.manifest",
     "app.domains.catalog.manifest",
     "app.domains.fares.manifest",
     "app.domains.fleet.manifest",

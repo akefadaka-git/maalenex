@@ -12,7 +12,7 @@ def migration_scripts() -> ScriptDirectory:
 
 
 def test_consolidated_migration_history_has_one_head() -> None:
-    assert migration_scripts().get_heads() == ["0025_merge_gis_platform"]
+    assert migration_scripts().get_heads() == ["0026_merge_three_streams"]
 
 
 def test_platform_move_stream_joins_the_gis_head():
@@ -34,6 +34,27 @@ def test_move_service_area_revision_follows_move_rides():
     move = migration_scripts().get_revision("0015_move_ride_service_areas")
     assert move is not None
     assert move.down_revision == "0014_move_rides"
+
+
+def test_cargo_stream_starts_from_passenger_koybe_point():
+    cargo = migration_scripts().get_revision("0019_cargo_consignments")
+    assert cargo is not None
+    assert cargo.down_revision == "0018_koybe_boarding_point"
+
+
+def test_cargo_replacement_revision_follows_hold_review():
+    replacement = migration_scripts().get_revision("0024_cargo_retention_replacement")
+    assert replacement is not None
+    assert replacement.down_revision == "0023_evidence_hold_review"
+
+
+def test_final_merge_joins_platform_and_cargo_streams():
+    merge = migration_scripts().get_revision("0026_merge_three_streams")
+    assert merge is not None
+    assert merge.down_revision == (
+        "0025_merge_gis_platform",
+        "0024_cargo_retention_replacement",
+    )
 
 
 def test_merge_revision_preserves_both_stream_heads() -> None:
