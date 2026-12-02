@@ -10,10 +10,13 @@ from sqlalchemy.pool import StaticPool
 from app.db.base import Base
 from app.db.session import get_db
 from app.domains.audit.models import AuditEvent
-from app.domains.passengers.models import PassengerAccount
 from app.domains.identity.passenger_service import token_digest
-from app.domains.passengers.models import PassengerNotification, PassengerNotificationPreference
 from app.domains.notifications.service import create_notification
+from app.domains.passengers.models import (
+    PassengerAccount,
+    PassengerNotification,
+    PassengerNotificationPreference,
+)
 from app.routers.passenger_auth import current_passenger_context
 from app.routers.passenger_notifications import router
 

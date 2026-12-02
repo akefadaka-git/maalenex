@@ -9,12 +9,6 @@ from sqlalchemy.pool import StaticPool
 from app.db.base import Base
 from app.domains.audit.models import AuditEvent
 from app.domains.identity.models import Credential, User
-from app.domains.passengers.models import (
-    PassengerAccount,
-    PassengerCredential,
-    PassengerLoginAttempt,
-    PassengerSession,
-)
 from app.domains.identity.passenger_service import (
     PassengerAuthenticationError,
     PassengerRateLimited,
@@ -23,7 +17,17 @@ from app.domains.identity.passenger_service import (
     resolve_passenger_session,
     verify_passenger_csrf,
 )
-from app.domains.notifications.models import NotificationChannelConsent, NotificationDeliveryAttempt, NotificationOutboxEvent
+from app.domains.notifications.models import (
+    NotificationChannelConsent,
+    NotificationDeliveryAttempt,
+    NotificationOutboxEvent,
+)
+from app.domains.passengers.models import (
+    PassengerAccount,
+    PassengerCredential,
+    PassengerLoginAttempt,
+    PassengerSession,
+)
 from app.routers.passenger_auth import PassengerRegistration
 
 

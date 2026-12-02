@@ -9,12 +9,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.domains.audit.service import record_event
-from app.domains.passengers.models import (
-    PassengerAccount,
-    PassengerCredential,
-    PassengerLoginAttempt,
-    PassengerSession,
-)
 from app.domains.identity.security import (
     hash_secret,
     issue_opaque_token,
@@ -22,6 +16,12 @@ from app.domains.identity.security import (
     verify_secret,
 )
 from app.domains.notifications.service import enqueue_notification_event
+from app.domains.passengers.models import (
+    PassengerAccount,
+    PassengerCredential,
+    PassengerLoginAttempt,
+    PassengerSession,
+)
 
 
 class PassengerAuthenticationError(Exception):
