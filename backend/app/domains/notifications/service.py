@@ -34,8 +34,10 @@ def create_notification(
     body: str, dedupe_key: str, resource_type: str | None = None,
     resource_reference: str | None = None,
 ) -> PassengerNotification | None:
-    prefs = get_preferences(db, passenger_id)
-    if not prefs.in_app_enabled:
+    prefs = db.scalar(select(PassengerNotificationPreference).where(
+        PassengerNotificationPreference.passenger_id == passenger_id,
+    ))
+    if prefs is not None and not prefs.in_app_enabled:
         return None
     existing = db.scalar(select(PassengerNotification).where(
         PassengerNotification.passenger_id == passenger_id,
