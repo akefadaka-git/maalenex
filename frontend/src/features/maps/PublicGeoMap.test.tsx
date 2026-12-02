@@ -1,4 +1,5 @@
 /** @vitest-environment jsdom */
+import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import PublicGeoMap from "./PublicGeoMap";
@@ -6,7 +7,7 @@ import PublicGeoMap from "./PublicGeoMap";
 const mocks = vi.hoisted(() => ({ flyTo: vi.fn(), getCurrentPosition: vi.fn() }));
 
 vi.mock("../../AppShell", () => ({
-  default: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  default: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
 
 vi.mock("maplibre-gl", () => ({
