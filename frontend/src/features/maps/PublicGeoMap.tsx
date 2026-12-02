@@ -11,6 +11,30 @@ export default function PublicGeoMap() {
   const mapRef = useRef<MapLibreMap | null>(null);
   const [status, setStatus] = useState("Loading approved public geography…");
 
+  function centerOnMyLocation() {
+    if (!navigator.geolocation) {
+      setStatus("Location is unavailable in this browser. You can still pan and zoom the map manually.");
+      return;
+    }
+
+    setStatus("Waiting for your one-time browser location permission…");
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        mapRef.current?.flyTo({
+          center: [coords.longitude, coords.latitude],
+          zoom: 13,
+        });
+        setStatus("Map centered on your location. This one-time location was used only in this browser and was not sent to MaaleNex.");
+      },
+      (error) => {
+        setStatus(error.code === 1
+          ? "Location permission was not granted. You can still pan and zoom the map manually."
+          : "Your location could not be determined. You can still pan and zoom the map manually.");
+      },
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 30000 },
+    );
+  }
+
   useEffect(() => {
     if (!containerRef.current) return;
 
@@ -47,6 +71,9 @@ export default function PublicGeoMap() {
         <p className="public-map-eyebrow">PUBLIC GEOGRAPHY</p>
         <h1 id="public-map-title">MaaleNex Map</h1>
         <p>Published locations, terminals, routes, boundaries and roads. Unverified and unpublished records are not displayed.</p>
+        <button className="search-button" type="button" onClick={centerOnMyLocation}>
+          Use my location
+        </button>
         <p className="public-map-status" role="status" aria-live="polite">{status}</p>
       </section>
       <div
