@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import maplibregl, { type Map as MapLibreMap } from "maplibre-gl";
+import AppShell from "../../AppShell";
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./public-map.css";
 
@@ -39,11 +40,9 @@ export default function PublicGeoMap() {
   }, []);
 
   return (
-    <main className="public-map-page">
-      <header className="public-map-header">
-        <a href="/" className="public-map-brand">MAALENEX</a>
-        <a href="/" className="public-map-home">Return to passenger platform</a>
-      </header>
+    <AppShell status="Development environment · Published map data" active="map"
+      footerText="Only approved public geography is displayed. Internal operational data remains private.">
+      <div className="public-map-page">
       <section className="public-map-intro" aria-labelledby="public-map-title">
         <p className="public-map-eyebrow">PUBLIC GEOGRAPHY</p>
         <h1 id="public-map-title">MaaleNex Map</h1>
@@ -56,10 +55,7 @@ export default function PublicGeoMap() {
         role="region"
         aria-label="Map of approved and published MaaleNex geographic features"
       />
-      <footer className="public-map-footer">
-        Map tiles are generated from the canonical MaaleNex PostGIS database by Martin.
-        Internal vehicle positions, device identifiers and staff-only operational data are not part of this public map.
-      </footer>
-    </main>
+      </div>
+    </AppShell>
   );
 }

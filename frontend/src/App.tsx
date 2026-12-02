@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import AppShell from "./AppShell";
 
 type Language = "am" | "en";
 type LocationOption = { id: string; name: string; type: string };
@@ -358,19 +359,13 @@ export default function App() {
   }
 
   return (
-    <main className="page" lang={language}>
-      <a className="skip-link" href="#hero-title">{t.skip}</a>
-      <header className="topbar">
-        <a className="brand" href="/" aria-label="MaaleNex Moto home">
-          <span className="brand-mark" aria-hidden="true">M</span> MAALE NEX MOTO
-        </a>
-        <div className="top-actions">
-          <span className="environment">{t.status}</span>
-          <button className="language" type="button" aria-label={t.language}
-            onClick={() => setLanguage(language === "am" ? "en" : "am")}>{language === "am" ? "EN" : "አማ"}</button>
-        </div>
-      </header>
-
+    <AppShell
+      language={language}
+      onLanguageChange={setLanguage}
+      status={t.status}
+      active="journey"
+      footerText={t.footer}
+    >
       <section className="hero" aria-labelledby="hero-title">
         <p className="eyebrow">{t.eyebrow}</p>
         <h1 id="hero-title">{t.title}</h1>
@@ -486,7 +481,6 @@ export default function App() {
         </section>}
       </section>
 
-      <footer><span>{t.footer}</span><span>© MaaleNex Moto · 2026</span></footer>
-    </main>
+    </AppShell>
   );
 }
