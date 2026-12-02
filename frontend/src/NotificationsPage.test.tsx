@@ -16,13 +16,19 @@ describe("passenger notification inbox", () => {
       read: false, created_at: "2026-12-02T09:00:00Z",
     }] };
     const prefs = { in_app_enabled: true, email_enabled: false, sms_enabled: false };
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce({ ok: true })
-      .mockResolvedValueOnce({ ok: true, json: async () => inbox })
-      .mockResolvedValueOnce({ ok: true, json: async () => prefs })
-      .mockResolvedValueOnce({ ok: true })
-      .mockResolvedValueOnce({ ok: true, json: async () => ({ ...inbox, unread_count: 0, items: [{ ...inbox.items[0], read: true }] }) })
-      .mockResolvedValueOnce({ ok: true, json: async () => prefs });
+    let inboxRequest = 0;
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/passenger/auth/sessions/current")) return Promise.resolve({ ok: true });
+      if (url.endsWith("/passenger/notifications/notice-1/read")) return Promise.resolve({ ok: true });
+      if (url.endsWith("/passenger/notifications/preferences")) return Promise.resolve({ ok: true, json: async () => prefs });
+      if (url.endsWith("/passenger/notifications")) {
+        inboxRequest += 1;
+        const current = inboxRequest === 1 ? inbox : { ...inbox, unread_count: 0, items: [{ ...inbox.items[0], read: true }] };
+        return Promise.resolve({ ok: true, json: async () => current });
+      }
+      return Promise.resolve({ ok: false });
+    });
     vi.stubGlobal("fetch", fetchMock);
     render(<NotificationsPage />);
     await waitFor(() => expect(screen.getByText("New sign-in")).toBeTruthy());
