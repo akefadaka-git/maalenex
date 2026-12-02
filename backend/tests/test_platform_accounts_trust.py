@@ -7,8 +7,11 @@ from sqlalchemy.exc import DBAPIError
 
 from app.db.session import SessionLocal
 from app.domains.identity.accounts import (
-    AccountCredential, AccountIdentifier, PlatformAccount, TrustEvidence,
-    TrustReviewEvent, TrustVerificationCase,
+    AccountCredential,
+    AccountIdentifier,
+    PlatformAccount,
+    TrustReviewEvent,
+    TrustVerificationCase,
 )
 from app.domains.identity.models import User
 from app.domains.identity.trust_lifecycle import transition_trust_case

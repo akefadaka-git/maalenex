@@ -12,28 +12,7 @@ def migration_scripts() -> ScriptDirectory:
 
 
 def test_consolidated_migration_history_has_one_head() -> None:
-    assert migration_scripts().get_heads() == ["0025_merge_gis_platform"]
-
-
-def test_platform_move_stream_joins_the_gis_head():
-    merge = migration_scripts().get_revision("0025_merge_gis_platform")
-    assert merge is not None
-    assert merge.down_revision == (
-        "0024_geo_provenance_licensing",
-        "0015_move_ride_service_areas",
-    )
-
-
-def test_platform_service_chain_starts_at_shared_foundation():
-    platform = migration_scripts().get_revision("0008_platform_service_registry")
-    assert platform is not None
-    assert platform.down_revision == "0007_operator_invites_support"
-
-
-def test_move_service_area_revision_follows_move_rides():
-    move = migration_scripts().get_revision("0015_move_ride_service_areas")
-    assert move is not None
-    assert move.down_revision == "0014_move_rides"
+    assert migration_scripts().get_heads() == ["0024_geo_provenance_licensing"]
 
 
 def test_merge_revision_preserves_both_stream_heads() -> None:

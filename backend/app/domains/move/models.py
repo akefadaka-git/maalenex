@@ -1,8 +1,11 @@
 from datetime import datetime
 from uuid import UUID, uuid4
+
 from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column
+
 from app.db.base import Base
+
 
 class MoveRide(Base):
     __tablename__ = "move_rides"

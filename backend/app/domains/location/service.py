@@ -9,8 +9,8 @@ from sqlalchemy.orm import Session
 from app.domains.audit.service import record_event
 from app.domains.identity.accounts import PlatformAccount
 from app.domains.location.models import LocationConsent, LocationSession, SyntheticLocationSample
-from app.domains.platform.models import PlatformService
 from app.domains.move.models import MoveRide
+from app.domains.platform.models import PlatformService
 
 _RESOURCE_SERVICE = {
     "move_ride": "move",

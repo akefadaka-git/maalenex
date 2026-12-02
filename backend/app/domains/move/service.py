@@ -7,12 +7,15 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.domains.audit.service import record_event
 from app.domains.identity.accounts import (
-    AccountServiceRoleAssignment, PlatformAccount, TrustEvidence, TrustVerificationCase,
+    AccountServiceRoleAssignment,
+    PlatformAccount,
+    TrustEvidence,
+    TrustVerificationCase,
 )
 from app.domains.identity.models import Role
 from app.domains.location.models import LocationSession
-from app.domains.organizations.models import Organization
 from app.domains.move.models import MoveRide
+from app.domains.organizations.models import Organization
 from app.domains.platform.models import ServiceAreaAvailability
 
 

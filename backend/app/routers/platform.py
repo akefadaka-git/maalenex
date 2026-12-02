@@ -1,4 +1,5 @@
-from datetime import datetime, timezone
+# ruff: noqa: B008
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
@@ -34,7 +35,7 @@ def list_platform_services(
     rows = db.execute(availability_query).all()
     by_service: dict[str, list[dict]] = {}
     enabled_services = {service.code: service.is_enabled for service in services}
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     for policy, area in rows:
         in_window = (policy.valid_from is None or policy.valid_from <= now) and (
             policy.valid_until is None or policy.valid_until > now

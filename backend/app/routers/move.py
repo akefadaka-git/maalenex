@@ -1,10 +1,10 @@
 """Authenticated Move ride endpoints; synthetic-only until a separate rollout approval."""
+# ruff: noqa: B008
 from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings

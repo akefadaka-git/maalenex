@@ -4,11 +4,11 @@ Delivery of verification/recovery challenges is deliberately adapter-neutral.
 Raw challenge tokens are returned only when the explicit development-test switch
 is enabled; production delivery must be provided by an approved provider adapter.
 """
-from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
 import re
 import secrets
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -19,10 +19,20 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.domains.audit.service import record_event
 from app.domains.identity.accounts import (
-    AccountChallenge, AccountChallengeRequest, AccountCredential, AccountIdentifier,
-    AccountLoginAttempt, AccountSession, PlatformAccount,
+    AccountChallenge,
+    AccountChallengeRequest,
+    AccountCredential,
+    AccountIdentifier,
+    AccountLoginAttempt,
+    AccountSession,
+    PlatformAccount,
 )
-from app.domains.identity.security import hash_secret, issue_opaque_token, token_digest, verify_secret
+from app.domains.identity.security import (
+    hash_secret,
+    issue_opaque_token,
+    token_digest,
+    verify_secret,
+)
 
 
 class AccountAuthenticationError(Exception):
@@ -37,11 +47,11 @@ def _now(db: Session) -> datetime:
     value = db.scalar(select(func.now()))
     if isinstance(value, str):
         value = datetime.fromisoformat(value)
-    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value
 
 
 def _utc(value: datetime) -> datetime:
-    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value
 
 
 def normalize_identifier(kind: str, value: str) -> str:
@@ -53,7 +63,7 @@ def normalize_identifier(kind: str, value: str) -> str:
         return normalized
     if kind == "phone":
         compact = re.sub(r"[\s()\-]", "", raw)
-        if compact.startswith("09") or compact.startswith("07"):
+        if compact.startswith(("09", "07")):
             compact = "+251" + compact[1:]
         elif compact.startswith("251"):
             compact = "+" + compact
@@ -71,7 +81,7 @@ def _key_material(value: str | None, label: str) -> bytes:
 
 def identifier_digest(kind: str, normalized: str) -> str:
     key = _key_material(settings.identity_lookup_key, "IDENTITY_LOOKUP_KEY")
-    return hmac.new(key, f"{kind}:{normalized}".encode("utf-8"), hashlib.sha256).hexdigest()
+    return hmac.new(key, f"{kind}:{normalized}".encode(), hashlib.sha256).hexdigest()
 
 
 def encrypt_identifier(kind: str, normalized: str) -> bytes:
@@ -218,7 +228,7 @@ def authenticate_account(db: Session, *, identifier_type: str, identifier_value:
     normalized = normalize_identifier(identifier_type, identifier_value)
     digest = identifier_digest(identifier_type, normalized)
     now = _now(db)
-    attempt_key = hashlib.sha256(f"{digest}|{client_ip}".encode("utf-8")).hexdigest()
+    attempt_key = hashlib.sha256(f"{digest}|{client_ip}".encode()).hexdigest()
     attempt = db.scalar(select(AccountLoginAttempt).where(
         AccountLoginAttempt.key_digest == attempt_key
     ).with_for_update())
@@ -395,7 +405,7 @@ def resend_account_challenge(
     now = _now(db)
     throttle_key = hmac.new(
         _key_material(settings.identity_lookup_key, "IDENTITY_LOOKUP_KEY"),
-        f"challenge:{purpose}:{digest}:{client_ip}".encode("utf-8"),
+        f"challenge:{purpose}:{digest}:{client_ip}".encode(),
         hashlib.sha256,
     ).hexdigest()
     throttle = db.scalar(select(AccountChallengeRequest).where(

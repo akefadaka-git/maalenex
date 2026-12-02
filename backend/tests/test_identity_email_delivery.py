@@ -1,12 +1,15 @@
 from email.message import EmailMessage
+from typing import ClassVar
 
 from app.core.config import settings
+
+logger = logging.getLogger(__name__)
 from app.domains.identity import email_delivery
 
 
 class FakeSMTP:
-    sent_messages = []
-    login_calls = []
+    sent_messages: ClassVar[list] = []
+    login_calls: ClassVar[list] = []
 
     def __init__(self, *args, **kwargs):
         self.args = args
@@ -36,7 +39,6 @@ class FakeSMTP:
 
     def login(self, username, password):
         self.login_calls.append((username, password))
-        return None
 
     def send_message(self, message):
         assert isinstance(message, EmailMessage)

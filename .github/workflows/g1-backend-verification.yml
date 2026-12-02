@@ -62,23 +62,6 @@ jobs:
           cache-dependency-path: backend/pyproject.toml
       - name: Install backend and test dependencies
         run: python -m pip install --upgrade pip && python -m pip install -e ".[dev]"
-      - name: Apply Ruff autofixes for imported modules (diagnostic)
-        continue-on-error: true
-        run: >-
-          python -m ruff check --fix --unsafe-fixes
-          app/routers/geo.py app/routers/identity.py app/routers/platform.py app/routers/move.py
-          app/domains/identity/accounts.py app/domains/identity/account_service.py
-          app/domains/identity/email_delivery.py app/domains/identity/security.py
-          app/domains/identity/trust_lifecycle.py app/domains/location/models.py
-          app/domains/location/service.py app/domains/move/models.py
-          app/domains/move/service.py app/domains/platform/models.py
-          app/db/model_registry.py tests/test_account_identity_lifecycle.py
-          tests/test_identity_email_delivery.py tests/test_platform_accounts_trust.py
-          tests/test_platform_services.py tests/test_service_scoped_authorization.py
-          tests/test_location_consent.py tests/test_move_router.py
-      - name: Capture Ruff autofix diff (diagnostic)
-        if: always()
-        run: git diff -- app tests
       - name: Ruff
         run: >-
           python -m ruff check

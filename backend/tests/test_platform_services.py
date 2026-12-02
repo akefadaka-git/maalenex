@@ -9,7 +9,6 @@ from app.domains.platform.models import PlatformService, ServiceAreaAvailability
 from app.main import app
 from scripts.seed_platform_services import seed
 
-
 pytestmark = pytest.mark.skipif(
     os.environ.get("RUN_POSTGRES_INTEGRATION") != "1",
     reason="Requires the isolated PostgreSQL CI service.",

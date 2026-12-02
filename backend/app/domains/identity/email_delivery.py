@@ -4,12 +4,15 @@ SMTP is optional and uses only Python's standard library. No provider SDK or
 paid service is required. SMS remains an explicit adapter contract until an
 authorized, reachable provider is selected.
 """
-from email.message import EmailMessage
+import logging
 import smtplib
 import ssl
+from email.message import EmailMessage
 from typing import Protocol
 
 from app.core.config import settings
+
+logger = logging.getLogger(__name__)
 
 
 class ChallengeDelivery(Protocol):
@@ -164,14 +167,14 @@ def check_smtp_connection(
                 settings.identity_smtp_username.strip(),
                 "".join(settings.identity_smtp_password.split()),
             )
-    except Exception as exc:
+    except (smtplib.SMTPException, OSError, TimeoutError) as exc:
         raise SmtpConnectivityError(stage, type(exc).__name__) from None
     finally:
         if client is not None:
             try:
                 client.quit()
-            except Exception:
+            except (smtplib.SMTPException, OSError, TimeoutError):
                 try:
                     client.close()
-                except Exception:
-                    pass
+                except OSError:
+                    logger.debug("SMTP client close failed", exc_info=True)

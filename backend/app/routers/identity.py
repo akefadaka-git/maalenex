@@ -2,6 +2,7 @@
 
 These routes are intentionally separate from /auth staff/operator authentication.
 """
+# ruff: noqa: B008
 import logging
 from typing import Literal
 from uuid import UUID
@@ -14,13 +15,22 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.db.session import get_db
 from app.domains.audit.service import record_event
-from app.domains.identity.accounts import AccountIdentifier, AccountSession
 from app.domains.identity.account_service import (
-    AccountAuthenticationError, AccountRateLimited, authenticate_account,
-    complete_password_recovery, enroll_password, register_account,
-    request_password_recovery, resend_account_challenge, resolve_account_session, revoke_account_sessions,
-    verify_identifier, decrypt_identifier, normalize_identifier,
+    AccountAuthenticationError,
+    AccountRateLimited,
+    authenticate_account,
+    complete_password_recovery,
+    decrypt_identifier,
+    enroll_password,
+    normalize_identifier,
+    register_account,
+    request_password_recovery,
+    resend_account_challenge,
+    resolve_account_session,
+    revoke_account_sessions,
+    verify_identifier,
 )
+from app.domains.identity.accounts import AccountIdentifier, AccountSession
 from app.domains.identity.email_delivery import deliver_account_challenge
 
 logger = logging.getLogger(__name__)
@@ -107,8 +117,9 @@ def _current_account(request: Request, db: Session = Depends(get_db)):
 
 
 def _require_csrf(request: Request, session: AccountSession) -> None:
-    from app.domains.identity.security import token_digest
     import hmac
+
+    from app.domains.identity.security import token_digest
 
     cookie_token = request.cookies.get(CSRF_COOKIE)
     header_token = request.headers.get("X-CSRF-Token")

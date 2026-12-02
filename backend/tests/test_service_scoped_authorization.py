@@ -1,9 +1,8 @@
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select
 
 from app.db.session import SessionLocal
 from app.domains.identity.authorization import has_service_permission
@@ -64,14 +63,14 @@ def test_service_permission_requires_matching_service_active_membership_and_orga
             service_code="transit", permission_code=permission.code,
         )
 
-        assignment.revoked_at = datetime.now(timezone.utc)
+        assignment.revoked_at = datetime.now(UTC)
         db.flush()
         assert not has_service_permission(
             db, user_id=user.id, organization_id=organization.id,
             service_code="transit", permission_code=permission.code,
         )
         assignment.revoked_at = None
-        membership.revoked_at = datetime.now(timezone.utc)
+        membership.revoked_at = datetime.now(UTC)
         db.flush()
         assert not has_service_permission(
             db, user_id=user.id, organization_id=organization.id,

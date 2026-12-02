@@ -7,12 +7,18 @@ from sqlalchemy import select
 
 from app.core.config import settings
 from app.db.session import SessionLocal
-from app.domains.identity.accounts import AccountIdentifier
 from app.domains.identity.account_service import (
-    AccountAuthenticationError, authenticate_account, complete_password_recovery,
-    decrypt_identifier, enroll_password, register_account, request_password_recovery,
-    resolve_account_session, verify_identifier,
+    AccountAuthenticationError,
+    authenticate_account,
+    complete_password_recovery,
+    decrypt_identifier,
+    enroll_password,
+    register_account,
+    request_password_recovery,
+    resolve_account_session,
+    verify_identifier,
 )
+from app.domains.identity.accounts import AccountIdentifier
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("RUN_POSTGRES_INTEGRATION") != "1",
@@ -98,8 +104,8 @@ def test_identifier_normalization_and_ethiopian_phone_format(monkeypatch):
 
 
 def test_challenge_resend_cooldown_hourly_limit_and_token_rotation(monkeypatch):
+    from app.domains.identity.account_service import _now, resend_account_challenge
     from app.domains.identity.accounts import AccountChallengeRequest
-    from app.domains.identity.account_service import resend_account_challenge, _now
 
     _configure_identity_keys(monkeypatch)
     identifier = f"resend-{uuid4().hex}@maalenex.invalid"

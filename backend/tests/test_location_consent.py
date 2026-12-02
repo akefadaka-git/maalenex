@@ -1,5 +1,5 @@
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -9,11 +9,15 @@ from sqlalchemy.exc import IntegrityError
 from app.db.session import SessionLocal
 from app.domains.identity.accounts import PlatformAccount
 from app.domains.location.models import SyntheticLocationSample
-from app.domains.move.models import MoveRide
 from app.domains.location.service import (
-    expire_location_sessions, get_location_freshness, grant_location_consent,
-    open_location_session, record_synthetic_location_sample, revoke_location_consent,
+    expire_location_sessions,
+    get_location_freshness,
+    grant_location_consent,
+    open_location_session,
+    record_synthetic_location_sample,
+    revoke_location_consent,
 )
+from app.domains.move.models import MoveRide
 from app.domains.move.service import assign_move_driver, request_move_ride, transition_move_ride
 from scripts.seed_platform_services import seed
 
@@ -56,7 +60,7 @@ def _consent(db, account, ride, *, expires=None):
         db, account_id=account.id, service_code="move", resource_type="move_ride",
         resource_id=str(ride.id), purpose="active_job_tracking",
         consent_version="location-v1",
-        expires_at=expires or datetime.now(timezone.utc) + timedelta(hours=1),
+        expires_at=expires or datetime.now(UTC) + timedelta(hours=1),
     )
 
 
@@ -64,7 +68,7 @@ def _open(db, account, consent, ride, *, expires=None):
     return open_location_session(
         db, consent_id=consent.id, account_id=account.id, service_code="move",
         resource_type="move_ride", resource_id=str(ride.id),
-        expires_at=expires or min(consent.expires_at, datetime.now(timezone.utc) + timedelta(minutes=30)),
+        expires_at=expires or min(consent.expires_at, datetime.now(UTC) + timedelta(minutes=30)),
     )
 
 
@@ -146,7 +150,7 @@ def test_location_consent_requires_active_account_and_matching_service_scope():
             grant_location_consent(
                 db, account_id=active.id, service_code="move", resource_type="cargo_movement",
                 resource_id="cargo-1", purpose="active_job_tracking", consent_version="v1",
-                expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
+                expires_at=datetime.now(UTC) + timedelta(hours=1),
             )
         _consent(db, active, active_ride)
         with pytest.raises(ValueError, match="already exists"):
@@ -167,7 +171,7 @@ def test_revocation_terminates_session_and_blocks_further_samples():
         with pytest.raises(ValueError, match="active, unexpired"):
             record_synthetic_location_sample(
                 db, session_id=session.id, latitude=Decimal("6.250000"),
-                longitude=Decimal("36.900000"), captured_at=datetime.now(timezone.utc),
+                longitude=Decimal("36.900000"), captured_at=datetime.now(UTC),
             )
 
 
@@ -188,7 +192,7 @@ def test_synthetic_samples_are_scoped_and_freshness_is_explicit():
         assert sample.is_synthetic is True
         assert sample.source == "synthetic_fixture"
         assert get_location_freshness(db, session_id=session.id, max_age=timedelta(minutes=2)) == "fresh"
-        sample.captured_at = datetime.now(timezone.utc) - timedelta(minutes=5)
+        sample.captured_at = datetime.now(UTC) - timedelta(minutes=5)
         db.flush()
         assert get_location_freshness(db, session_id=session.id, max_age=timedelta(minutes=2)) == "stale"
 
@@ -198,7 +202,7 @@ def test_expired_sessions_are_closed_and_cannot_accept_samples(monkeypatch):
     with SessionLocal.begin() as db:
         passenger, driver = _account(db), _account(db)
         ride = _ride(db, passenger, driver, "in_progress")
-        consent = _consent(db, passenger, ride, expires=datetime.now(timezone.utc) + timedelta(minutes=10))
+        consent = _consent(db, passenger, ride, expires=datetime.now(UTC) + timedelta(minutes=10))
         session = _open(db, passenger, consent, ride, expires=consent.expires_at)
         monkeypatch.setattr(
             "app.domains.location.service._database_now",
@@ -209,7 +213,7 @@ def test_expired_sessions_are_closed_and_cannot_accept_samples(monkeypatch):
         with pytest.raises(ValueError, match="active, unexpired"):
             record_synthetic_location_sample(
                 db, session_id=session.id, latitude=Decimal("6.250000"),
-                longitude=Decimal("36.900000"), captured_at=datetime.now(timezone.utc),
+                longitude=Decimal("36.900000"), captured_at=datetime.now(UTC),
             )
 
 
@@ -222,7 +226,7 @@ def test_location_sample_database_scope_is_synthetic_only():
         session = _open(db, passenger, consent, ride)
         sample = SyntheticLocationSample(
             session_id=session.id, latitude=Decimal("6.2"), longitude=Decimal("36.9"),
-            captured_at=datetime.now(timezone.utc), source="device_gps", is_synthetic=False,
+            captured_at=datetime.now(UTC), source="device_gps", is_synthetic=False,
         )
         db.add(sample)
         with pytest.raises(IntegrityError):
