@@ -287,3 +287,122 @@ This refresh inspected source files and migration declarations through GitHub an
 - A5 deployment: **NOT AUTHORIZED**.
 
 The next A2 action is to resolve the named model-coverage exceptions and finish the static three-stream graph/registry contract on exact refs. No implementation branch is selected by this assessment.
+
+
+---
+
+## 12. Final A2 reconciliation refresh — 2026-12-02
+
+### 12.1 Two migration-to-model gaps resolved
+
+Exact source inspection resolves both previously reported gaps:
+
+| Migration/table | Owning ORM class | Exact source evidence | Disposition |
+|---|---|---|---|
+| Platform 0012_challenge_resend / account_challenge_requests | AccountChallengeRequest in app.domains.identity.accounts | Migration blob 8fad9857fd419946ff25881014884c7bfb6818f5; model blob 7f62132d15b4e7afb27eb295973f41c2f234001e | MAPPED; all five table columns correspond |
+| Cargo rights-request table | CargoDeliveryEvidenceRightsRequest in app.domains.cargo.evidence_lifecycle | PR50 model blob 022feb4e3d45a1174eaf8b1ed24689b2749d0e65; PR51 model blob 3de847294781b845bddd1e52b5d453e60ec92ea9; PR51 migration blob d60540f79422a9f5eff9a4dc4aa5cf816d88b668 | MAPPED in both alternatives; schema contracts differ |
+
+The Cargo rights-request table was previously incorrectly labelled unmapped. Both alternatives contain an ORM class; the remaining issue is that their fields and workflow vocabulary differ. The canonical replacement must choose one coherent contract. No application source was changed.
+
+### 12.2 Static three-stream migration DAG and exact branch ancestry
+
+The source migration parent relationships have now been reconciled for the enumerated candidate migrations:
+
+- Passenger wallet/identity/support/reports/notifications/booking/operations/fleet/map chain: 0008_wallet_double_entry_ledger through 0018_koybe_boarding_point.
+- MITP tracking joins the Passenger chain at graph-only revision 0019_merge_passenger_mitp, with exact parents 0018_koybe_boarding_point and 0008_mitp_tracking.
+- GIS then continues 0020_canonical_postgis_schema through 0024_geo_provenance_licensing.
+- Platform/Move is a separate chain from 0007_operator_invites_support through 0008_platform_service_registry, 0009_service_roles, 0010_accounts_trust, 0011_account_identity_lifecycle, 0012_challenge_resend, 0013_location_consent, 0014_move_rides and 0015_move_ride_service_areas.
+- Cargo branches from 0018_koybe_boarding_point through 0019_cargo_consignments, 0020_cargo_dispatch_tracking, 0021_carrier_ops_delivery, 0022_cargo_evidence_lifecycle and 0023_evidence_hold_review.
+- Cargo's two candidate 0024_cargo_legal_retention descendants remain mutually exclusive. Neither is admitted into the canonical graph.
+
+The exact comparison evidence establishes that migration parent references must not be confused with Git commit ancestry. Candidate histories are divergent:
+
+| Comparison | Exact result | Consequence |
+|---|---|---|
+| PR #43 vs GIS candidate | 202 ahead / 749 behind; merge base 78884c0f2609edbfc94a24e42d84824bff9eed20 | Not a clean linear stack |
+| PR #43 vs main | 749 ahead / 6 behind; same merge base | PR #43 is stale/divergent from current main |
+| GIS candidate vs main | 196 ahead / 0 behind | GIS branch is based on current main but does not include PR #43 history |
+| Cargo PR #49 vs main | 793 ahead / 6 behind; merge base 78884c0f2609edbfc94a24e42d84824bff9eed20 | Cargo source ancestry diverges from main |
+| Passenger PR #43 vs Cargo PR #49 | 121 ahead / 77 behind; merge base 20c855b881e30aacf97dbb0d8fbb85755eb7bdf5 | Divergent source branches despite declared migration parent chain |
+| Platform PR #9 vs PR #17 | PR #17 63 ahead / 1 behind; merge base 456e181ffda82403dc6cc9a245f66d47f9a947f4 | Registry/migration integration cannot assume one branch contains the other |
+| Platform PR #9 vs main | 79 ahead / 71 behind; merge base 0a01631a21a823b720337d1d80aa690e5df347bc | Platform branch requires later A3 reconciliation against selected baseline |
+| Platform PR #17 vs main | 141 ahead / 71 behind; same merge base | Location/Move candidate is also divergent |
+
+**Static DAG conclusion:** the revision parent edges for the enumerated source migrations are reconciled. There is no observed final merge revision joining GIS, Platform/Move and Cargo into one global Alembic head. The integrated head count is therefore **NOT ASSERTED**, not guessed. A3 must establish the exact integrated graph on an approved branch, with a unique revision set, complete parent closure, no cycles, one intended head, and verified downgrade/re-upgrade behaviour. No branch is selected in A2.
+
+### 12.3 D3=C central registry ownership contract
+
+The D3=C architecture contract is now finalized as an A2 design decision in MN-016:
+
+- Each bounded domain owns its model-module manifest and table-ownership declarations.
+- The central registry is owned by Platform/backend integration and is the only registry imported by Alembic metadata setup.
+- It imports manifests in deterministic domain-key order and imports each model module once.
+- It rejects duplicate module imports, duplicate schema-qualified table identities, conflicting domain ownership, missing tenant/organization ownership metadata, missing migration coverage, circular imports and unregistered ORM tables.
+- SQL-first GIS/MITP/database-native objects are inventoried separately; they are not forced into ORM classes.
+- The central registry must expose one canonical Base/MetaData object; domains must not create parallel metadata registries.
+
+Domain ownership is enumerated in MN-016 for Passenger Identity, Bookings, Support, Reports, Notifications, Wallet, Operations, Fleet, Trips, legacy Catalog, Platform Services, Platform Identity/Trust, Location Consent, Move, Cargo Consignments, Cargo Dispatch, Cargo Carrier Operations and Cargo Evidence Lifecycle.
+
+Explicit SQL-first exceptions include:
+1. MITP legacy source tables: tracking_devices, vehicle_device_assignments and vehicle_telemetry, retained as migration/backfill/quarantine/rollback sources.
+2. GIS PostGIS schema objects, geo_audit.events, publication views, reader roles, tenant RLS policies, permissions and geo.source_evidence.
+3. Database-native extensions, triggers, roles, grants and SQL views, each separately inventoried and verified.
+
+**D3=C status:** A2 ownership contract finalized; domain manifest files and the unified registry implementation are not evidenced as present. Implementation remains A3 work, not an A2 source change.
+
+### 12.4 Cargo replacement-retention governance reconciliation
+
+The A2 architecture reconciliation for Cargo is complete:
+
+- MN-005-D01=C controls: one separately reconciled replacement model.
+- PR #50 and PR #51 are preserved as historical alternatives.
+- Both use revision ID 0024_cargo_legal_retention with parent 0023_evidence_hold_review, but their migration bodies and rights-request workflows differ.
+- PR #50 creates rights requests in revision 0024 and uses requested_by_reference / decision / decision_reason / reviewed_by / reviewed_at.
+- PR #51 adds retention fields in 0024, creates rights requests in 0025, and adds DPO deletion-suspension controls in 0026; its rights-request vocabulary is request_reference / assessed_by / assessed_at / assessment_note.
+- PR #51 exact-head CI run #691 (45056584444) passed 155 tests with 9 skipped. PR #50 exact-head CI was not verified. Neither CI result selects a canonical legal model.
+
+The canonical replacement contract is versioned and inactive by default; uses multi-axis classification and authoritative trigger dates; applies the latest applicable mandatory retention deadline where classes overlap; keeps rights requests and legal holds separate; uses a fail-closed deletion interlock; reconciles primary, replica, backup and restore copies; and maintains separate minimized audit, tombstone and destruction-certificate classes.
+
+**Important distinction:** architecture reconciliation is closed; legal/privacy/Owner governance is not closed. The PR #52 controlled review package is open/draft and has no recorded pull-request reviews. Its C06 evidence records ten years for tombstones as a professional determination, five years for audit logs as a professional recommendation, and no determined destruction-certificate period. These are not universal statutory periods or Owner activation approval. D01 remains unresolved; D02 undetermined; D03/D04 partial; D05–D08 unresolved; D09 software-only partial; D10 engineering-only partial; D11/D12 partial; D13/D14 partial. Production retention activation, deletion and purge remain disabled.
+
+### 12.5 Consolidated A2 closure evidence register — Owner disposition
+
+| ID | Priority | Closure item | Current evidence | Required Owner disposition / remaining evidence | Status |
+|---|---:|---|---|---|---|
+| A2E-01 | P0 | Static three-stream migration DAG | Enumerated source revision parent edges reconciled; exact branch comparisons and divergence recorded in MN-016 | Accept the recorded source topology and acknowledge that one global Alembic head is an A3 deliverable after branch selection | TECHNICAL A2 EVIDENCE COMPLETE; OWNER ACCEPTANCE PENDING |
+| A2E-02 | P0 | Migration-to-model ownership | Both previously unmapped tables now mapped; GIS/MITP SQL-first exceptions explicitly owned; Passenger 0011 and 0016 mappings verified | Accept D3 ownership inventory and SQL-first exception register; full integrated metadata parity remains A3 verification | TECHNICAL A2 EVIDENCE COMPLETE; OWNER ACCEPTANCE PENDING |
+| A2E-03 | P0 | D3=C registry ownership contract | Domain ownership inventory, deterministic central registry rules, duplicate checks and SQL-first contract recorded in MN-016 | Accept the design contract; implementation and import-once/duplicate-table tests remain A3 | DESIGN COMPLETE; OWNER ACCEPTANCE PENDING |
+| A2E-04 | P0 | Cargo replacement architecture | PR50/PR51 exact migration/model differences reconciled; one replacement contract specified in MN-014; neither alternative selected | Accept the replacement architecture as A3 input; separately obtain Legal/DPO determinations and approve any retention schedule before activation | ARCHITECTURE COMPLETE; LEGAL/DPO/OWNER GOVERNANCE OPEN |
+| A2E-05 | P0 | Cargo D01–D14 evidence closure | PR52 controlled package and CSV identify D01–D14 source status; C06 qualifications preserved; PR52 remains open/draft with no reviews | Verify missing source records, signatures, DPO threshold/DPIA, licensing, residency/transfers, processor agreements, SOPs and Owner acceptance; do not label unresolved items closed | OPEN |
+| A2E-06 | P1 | Frozen platform A1 scope | A1 v1.1 frozen; v1.2 remains draft/unapproved | Confirm v1.1 remains the integration scope or separately approve a versioned amendment if v1.2 is required | OWNER CONFIRMATION REQUIRED |
+| A2E-07 | P0 | Explicit A2 gate decision | Updated MN-012/MN-014/MN-016 provide the technical evidence and residual-risk register | Owner records one explicit outcome: A2 CLOSED with stated deferred A3/A4 conditions, or A2 REMAINS OPEN with named evidence and owner | NOT YET RECORDED |
+
+### 12.6 Owner decision record — deliberately unsigned
+
+**Decision requested:** review the evidence above and record the A2 gate outcome. This record contains no pre-filled approval.
+
+| Decision field | Required record |
+|---|---|
+| A2 gate outcome | CLOSED / REMAINS OPEN |
+| Accepted source topology | Passenger/MITP/GIS + Platform/Move + Cargo; exact divergence acknowledged |
+| D3=C design | ACCEPT / RETURN WITH REASONS |
+| Cargo replacement architecture | ACCEPT AS A3 INPUT / RETURN WITH REASONS |
+| Cargo Legal/DPO status | OPEN until authenticated determinations and missing D01–D14 evidence are accepted |
+| Deferred A3 conditions | Explicitly list integrated graph, manifest implementation, schema/model parity, and migration tests |
+| Owner decision reference | Signed/attributed decision ID, date and version — NOT PROVIDED |
+| Owner approval | NOT RECORDED |
+
+No Owner approval is inferred from the request to prepare this register. No Legal/DPO determination is inferred from engineering documentation or historical reviewer summaries.
+
+### 12.7 Final A2 disposition
+
+- Two model ownership gaps: **RESOLVED BY EXACT SOURCE MAPPING**.
+- Enumerated migration parent graph: **RECONCILED**.
+- Git branch ancestry: **EXACTLY COMPARED; CANDIDATE HISTORIES DIVERGE**.
+- D3=C registry ownership contract: **FINALIZED AS A2 DESIGN; NOT IMPLEMENTED**.
+- Cargo replacement architecture: **RECONCILED; PR #50/#51 NOT SELECTED**.
+- Cargo Legal/DPO/Owner governance: **PARTIAL / OPEN**.
+- A2 Owner gate: **PENDING EXPLICIT OWNER DISPOSITION**.
+- A3 implementation, branch selection, merge and A5 deployment: **NOT AUTHORIZED**.
+
+This is the current complete A2 evidence package for Owner disposition. It does not claim a unified integrated Alembic head, an implemented central registry, a closed Cargo legal/privacy file or a deployment-ready product.
