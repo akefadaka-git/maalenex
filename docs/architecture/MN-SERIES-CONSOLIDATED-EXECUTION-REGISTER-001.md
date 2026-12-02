@@ -5,7 +5,7 @@
 **Prepared:** 2026-11-26  
 **Repository:** `akefadaka-git/maalenex`  
 **Baseline:** `main` at `c988b9d2a3b09c831daa4f1d17fa3b75f69e7e78`  
-**Status:** MN-001–MN-012 RECORDS DELIVERED; CURRENT A2 PARTIAL / NOT CLOSED
+**Status:** MN-001–MN-013 RECORDS DELIVERED; CURRENT A2 PARTIAL / NOT CLOSED
 
 ## 1. Purpose
 
@@ -28,7 +28,8 @@ The MN-series is a MaaleNex-specific execution register. It does not incorporate
 | MN-009 | Notification outbox and channel architecture | `docs/architecture/MN-009-NOTIFICATION-OUTBOX-AND-CHANNEL-ARCHITECTURE-001.md` | DELIVERED; external delivery disabled |
 | MN-010 | Cargo evidence lifecycle legal/technical reconciliation | `docs/compliance/cargo-delivery/MN-010-CARGO-EVIDENCE-LIFECYCLE-RECONCILIATION-001.md` | DELIVERED; Legal/DPO closure partial |
 | MN-011 | Synthetic hosted-preview boundary | `docs/operations/MN-011-SYNTHETIC-HOSTED-PREVIEW-BOUNDARY-001.md` | DELIVERED; hosted runtime not provisioned |
-| MN-012 | Final A2 closure assessment | `docs/architecture/MN-012-CURRENT-A2-FINAL-CLOSURE-ASSESSMENT-001.md` | DELIVERED; A2 remains partial/not closed |
+| MN-012 | Final A2 closure assessment | `docs/architecture/MN-012-CURRENT-A2-FINAL-CLOSURE-ASSESSMENT-001.md` | DELIVERED; A2 remains partial/not closed (2026-11-26 snapshot) |
+| MN-013 | Canonical migration and model integration reconciliation | `docs/architecture/MN-013-CANONICAL-MIGRATION-MODEL-INTEGRATION-RECONCILIATION-001.md` | DELIVERED; unified graph and hybrid registry not verified; A2 remains open |
 
 ## 3. Controlling Owner decisions
 
@@ -87,4 +88,4 @@ Do not convert “not located” into “does not exist,” a passing branch CI 
 - A5: NOT AUTHORIZED.
 - No main changes, merges, migrations, workflow dispatches, provider activation or deployment are included.
 
-The MN-series is a complete documentation/evidence register. The underlying A2 gate remains open until MN-012 exit criteria are met and the Owner explicitly closes it.
+The MN-series is a complete documentation/evidence register through MN-013. The underlying A2 gate remains open until MN-012 exit criteria are met and the Owner explicitly closes it.
