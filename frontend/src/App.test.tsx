@@ -131,7 +131,7 @@ describe("passenger trip search shell", () => {
     fireEvent.click(chooseButtons[0]);
     fireEvent.click(chooseButtons[1]);
     await waitFor(() => expect(screen.getByRole("button", { name: "B1" })).toBeTruthy());
-    expect((fetchMock.mock.calls[2][1] as RequestInit).signal?.aborted).toBe(true);
+    expect(firstSeatSignal?.aborted).toBe(true);
     resolveFirstSeats({ ok: true, json: async () => [
       { trip_seat_id: "seat-a1", seat_code: "A1", available: true },
     ] });
