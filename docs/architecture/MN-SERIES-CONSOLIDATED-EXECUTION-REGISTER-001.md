@@ -5,11 +5,11 @@
 **Prepared:** 2026-11-26  
 **Repository:** `akefadaka-git/maalenex`  
 **Baseline:** `main` at `c988b9d2a3b09c831daa4f1d17fa3b75f69e7e78`  
-**Status:** MN-001–MN-013 RECORDS DELIVERED; CURRENT A2 PARTIAL / NOT CLOSED
+**Status:** MN-001–MN-016 RECORDS DELIVERED; CURRENT A2 PARTIAL / NOT CLOSED
 
 ## 1. Purpose
 
-This register is the index for the twelve MN-series work packages. It records each package's scope, documentary evidence location, current status and gate effect. It is an index and status register; the individual MN records remain the detailed evidence sources.
+This register is the index for the MN-series work packages through MN-016. It records each package's scope, documentary evidence location, current status and gate effect. It is an index and status register; the individual MN records remain the detailed evidence sources.
 
 The MN-series is a MaaleNex-specific execution register. It does not incorporate another project's decisions or evidence.
 
@@ -29,7 +29,7 @@ The MN-series is a MaaleNex-specific execution register. It does not incorporate
 | MN-010 | Cargo evidence lifecycle legal/technical reconciliation | `docs/compliance/cargo-delivery/MN-010-CARGO-EVIDENCE-LIFECYCLE-RECONCILIATION-001.md` | DELIVERED; Legal/DPO closure partial |
 | MN-011 | Synthetic hosted-preview boundary | `docs/operations/MN-011-SYNTHETIC-HOSTED-PREVIEW-BOUNDARY-001.md` | DELIVERED; hosted runtime not provisioned |
 | MN-012 | Final A2 closure assessment | `docs/architecture/MN-012-CURRENT-A2-FINAL-CLOSURE-ASSESSMENT-001.md` | DELIVERED; A2 remains partial/not closed (2026-11-26 snapshot) |
-| MN-013 | Canonical migration and model integration reconciliation | `docs/architecture/MN-013-CANONICAL-MIGRATION-MODEL-INTEGRATION-RECONCILIATION-001.md` | DELIVERED; unified graph and hybrid registry not verified; A2 remains open |
+| MN-013 | Canonical migration and model integration reconciliation | `docs/architecture/MN-013-CANONICAL-MIGRATION-MODEL-INTEGRATION-RECONCILIATION-001.md` | DELIVERED; unified graph and hybrid registry not verified; A2 remains open |\n| MN-014 | Canonical Cargo evidence, retention and rights architecture | `docs/architecture/MN-014-CARGO-CANONICAL-RETENTION-ARCHITECTURE-001.md` | DESIGN SPECIFICATION DELIVERED; Legal/DPO/Owner approvals and A3 implementation remain outstanding |\n| MN-015 | Unified product experience and capability acceptance specification | `docs/architecture/MN-015-UNIFIED-PRODUCT-EXPERIENCE-AND-CAPABILITY-SPEC-001.md` | DELIVERED; does not amend frozen A1 v1.1; A1 v1.2 remains unapproved; UI implementation not verified |\n| MN-016 | Machine-readable unified migration and model ownership manifest | `docs/architecture/MN-016-UNIFIED-MIGRATION-MODEL-MANIFEST-001.yaml` | DELIVERED; known ancestry encoded; unresolved parents/tips remain explicit; not executable migration config |
 
 ## 3. Controlling Owner decisions
 
@@ -88,4 +88,4 @@ Do not convert “not located” into “does not exist,” a passing branch CI 
 - A5: NOT AUTHORIZED.
 - No main changes, merges, migrations, workflow dispatches, provider activation or deployment are included.
 
-The MN-series is a complete documentation/evidence register through MN-013. The underlying A2 gate remains open until MN-012 exit criteria are met and the Owner explicitly closes it.
+The MN-series documentation/evidence register is extended through MN-016. The underlying A2 gate remains open until MN-012 exit criteria are met and the Owner explicitly closes it.
