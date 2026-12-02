@@ -61,22 +61,6 @@ def upgrade() -> None:
         "cargo_delivery_evidence_retention_policies",
         sa.Column("owner_approved_at", sa.DateTime(timezone=True), nullable=True),
     )
-    op.add_column(
-        "cargo_delivery_evidence_retention_policies",
-        sa.Column("activated_by", sa.Uuid(as_uuid=True), nullable=True),
-    )
-    op.add_column(
-        "cargo_delivery_evidence_retention_policies",
-        sa.Column("activated_at", sa.DateTime(timezone=True), nullable=True),
-    )
-    op.create_foreign_key(
-        "fk_cargo_retention_policy_activated_by_staff",
-        "cargo_delivery_evidence_retention_policies",
-        "staff_users",
-        ["activated_by"],
-        ["id"],
-        ondelete="RESTRICT",
-    )
     op.create_check_constraint(
         "ck_cargo_retention_policy_positive_duration",
         "cargo_delivery_evidence_retention_policies",
@@ -300,8 +284,7 @@ def downgrade() -> None:
     op.drop_constraint("ck_cargo_retention_policy_activation_approvals", "cargo_delivery_evidence_retention_policies", type_="check")
     op.drop_constraint("ck_cargo_retention_policy_status", "cargo_delivery_evidence_retention_policies", type_="check")
     op.drop_constraint("ck_cargo_retention_policy_positive_duration", "cargo_delivery_evidence_retention_policies", type_="check")
-    op.drop_constraint("fk_cargo_retention_policy_activated_by_staff", "cargo_delivery_evidence_retention_policies", type_="foreignkey")
-    for column in ("activated_at", "activated_by", "owner_approved_at", "owner_approved_by", "owner_decision_reference", "dpo_reviewed_at", "dpo_review_reference", "legal_validated_at"):
+    for column in ("owner_approved_at", "owner_approved_by", "owner_decision_reference", "dpo_reviewed_at", "dpo_review_reference", "legal_validated_at"):
         op.drop_column("cargo_delivery_evidence_retention_policies", column)
     # Keep the duration nullable and status default inactive: downgrading must not
     # resurrect the unapproved provisional retention schedule.
