@@ -48,9 +48,12 @@ def _published_location(connection, *, synthetic=False, expires_in_days=5, evide
     """), {"location": location_id, "source": source_id})
     connection.execute(text("""
         INSERT INTO geo.publications (
-            entity_type, entity_id, source_id, status, expires_at
-        ) VALUES ('location', :location, :source, 'published',
-                  now() + make_interval(days => :days))
+            entity_type, entity_id, source_id, status, published_at, expires_at
+        ) VALUES (
+            'location', :location, :source, 'published',
+            now() + make_interval(days => LEAST(:days - 1, 0)),
+            now() + make_interval(days => :days)
+        )
     """), {"location": location_id, "source": source_id, "days": expires_in_days})
     return location_id
 
@@ -58,12 +61,13 @@ def _published_location(connection, *, synthetic=False, expires_in_days=5, evide
 def test_public_evidence_view_exposes_only_reviewed_non_synthetic_unexpired_rows():
     engine = create_engine(settings.database_url)
     expected_id = uuid4()
+    expired_id = uuid4()
     try:
         with engine.begin() as connection:
             expected_id = _published_location(connection)
             _published_location(connection, synthetic=True)
             _published_location(connection, evidence=False)
-            _published_location(connection, expires_in_days=-1)
+            expired_id = _published_location(connection, expires_in_days=-1)
 
         with engine.connect() as connection:
             rows = connection.execute(text("""
@@ -81,6 +85,12 @@ def test_public_evidence_view_exposes_only_reviewed_non_synthetic_unexpired_rows
             assert row["classification"] == "PUBLIC"
             assert row["is_synthetic"] is False
             assert row["expires_at"] > row["published_at"]
+
+            expired_rows = connection.execute(text("""
+                SELECT evidence_ref FROM geo_public.iroka_evidence
+                WHERE evidence_ref LIKE :ref
+            """), {"ref": f"geo:location:{expired_id}:%"}).all()
+            assert expired_rows == []
 
             columns = {
                 item[0] for item in connection.execute(text("""
