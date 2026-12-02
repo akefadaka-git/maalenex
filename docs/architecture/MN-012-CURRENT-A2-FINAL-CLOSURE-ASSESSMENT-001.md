@@ -144,3 +144,49 @@ This final assessment and the MN-008–MN-012 records are documentation-only. Th
 | A5 deployment | NOT AUTHORIZED |
 
 **Final recommendation:** retain the current MN-series A2 as OPEN / PARTIAL. Do not issue an A2 closure claim until the technical and documentary exit criteria above are evidenced and the Owner explicitly closes the gate.
+
+---
+
+## 9. 2026-12-02 exact-ancestry and subsystem evidence refresh
+
+This addendum supersedes stale status references above only where newer exact evidence is explicitly recorded. It does not close A2.
+
+### 9.1 Platform/Move migration chain
+
+MN-017 fetched the source migration headers and blob identities. The Platform/Move revision sequence is parent-compatible from `0007_operator_invites_support` through `0015_move_ride_service_areas`:
+
+`0007` → `0008_platform_service_registry` → `0009_service_roles` → `0010_accounts_trust` → `0011_account_identity_lifecycle` → `0012_challenge_resend` → `0013_location_consent` → `0014_move_rides` → `0015_move_ride_service_areas`.
+
+This is source-file parent proof, not integrated Alembic execution. PR #9 and PR #17 remain open/draft and their implementation histories diverge. PR #9 current head CI is not verified; PR #17 code CI passed at SHA `9f4683455faddadd9107e0bf34dd6052f1aa54a6`, with its current head one README-only commit later.
+
+### 9.2 Passenger, notification and GIS ancestry
+
+MN-019 fetched the Passenger revision chain `0008_wallet_double_entry_ledger` through `0018_koybe_boarding_point`, including exact parent relationships and migration blob SHAs. PR #38's notification inbox implementation is an ancestor of PR #43 current head.
+
+The current PR #43 head `b4943934e052d09c5d3c9f58926c990f344ebbab` has successful backend run #889 (`46238840520`) and Android run #266 (`46238840642`), documented in MN-018. Backend: 112 passed, 1 deprecation warning, 0 skipped; migration upgrade, metadata parity, full downgrade/re-upgrade and CI-local HTTPS CORS/cookie/CSRF smoke passed. Android: 12 unit tests passed, APK/lint and Android 15 emulator launch passed; MapLibre loaded a synthetic Addis fixture with 4 markers and 3 interactions. OSV scanned 348 packages and reported no issues.
+
+However, PR #43 is 749 commits ahead and 6 behind current main, so it is divergent/stale relative to main. The GIS candidate branch `3c3eeb7a211e4978f95140e36f7f4da5d9e52c67` is 196 ahead / 0 behind main, but comparing it with PR #43 yields 202 ahead / 749 behind, with merge base `78884c0f2609edbfc94a24e42d84824bff9eed20`. The two source histories are not a clean linear stack.
+
+The passenger notification inbox is present; a separate transactional outbox, dispatcher, delivery-attempt ledger and retry/dead-letter workflow are not evidenced. Email/SMS remain disabled.
+
+### 9.3 Cargo architecture
+
+MN-014 defines the single replacement Cargo evidence/retention contract. PR #50 and #51 still collide on `0024_cargo_legal_retention` from `0023_evidence_hold_review` and remain historical alternatives. Neither is selected or merged unchanged. Legal/DPO/Owner determinations and replacement implementation remain open.
+
+### 9.4 Updated A2 exit status
+
+| Exit item | Updated status |
+|---|---|
+| Platform/Move 0008–0015 parent chain | SOURCE PARENT CHAIN VERIFIED |
+| Passenger 0008–0018 parent chain | SOURCE PARENT CHAIN VERIFIED |
+| Passenger/MITP/GIS merge and GIS 0019–0024 | SOURCE GRAPH RECORDED; INTEGRATION AGAINST CURRENT PR #43 DIVERGENT |
+| Cargo 0019–0023 | SOURCE PARENTS VERIFIED; replacement 0024 design only |
+| Global three-stream graph | NOT VERIFIED |
+| D3=C domain manifests and one central registry | SPECIFIED; NOT IMPLEMENTED/VERIFIED |
+| PR #43 backend/Android exact-head CI | PASS at current recorded head |
+| PR #43 external-host and physical-device acceptance | NOT VERIFIED |
+| Notification outbox/dispatcher | NOT EVIDENCED AS IMPLEMENTED |
+| Cargo D01–D14 Legal/DPO/Owner evidence | PARTIAL / UNRESOLVED |
+| Explicit Owner A2 closure | NOT RECEIVED |
+
+**Updated determination: A2 remains PARTIAL / NOT CLOSED.** No candidate A3 branch is selected. A3 implementation and A5 deployment remain separately unauthorized.
