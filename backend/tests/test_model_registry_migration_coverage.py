@@ -82,7 +82,7 @@ def test_domain_manifests_own_every_registered_table_exactly_once():
 
 def test_model_modules_are_unique_and_deterministically_ordered():
     assert model_registry.MODEL_MODULES == tuple(sorted(set(model_registry.MODEL_MODULES)))
-    assert len(model_registry.MODEL_MODULES) == 13
+    assert len(model_registry.MODEL_MODULES) == 17
 
 
 def test_sql_first_objects_are_explicit_and_separate_from_orm_metadata():
