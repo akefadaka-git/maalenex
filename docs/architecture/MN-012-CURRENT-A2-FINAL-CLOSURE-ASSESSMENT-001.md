@@ -190,3 +190,100 @@ MN-014 defines the single replacement Cargo evidence/retention contract. PR #50 
 | Explicit Owner A2 closure | NOT RECEIVED |
 
 **Updated determination: A2 remains PARTIAL / NOT CLOSED.** No candidate A3 branch is selected. A3 implementation and A5 deployment remain separately unauthorized.
+
+
+---
+
+## 10. 2026-12-02 model ownership and migration-to-model coverage refresh
+
+**Assessment mode:** read-only source inspection plus documentation update only.  
+**Coverage artifact:** MN-016-UNIFIED-MIGRATION-MODEL-MANIFEST-001.yaml, section model_ownership_coverage.  
+**Result:** migration-to-model coverage is materially expanded, but is **not complete** and is not evidence of a unified integrated registry.
+
+### 10.1 Confirmed model ownership
+
+| Stream | Migration scope | Observed ownership / model mapping | Status |
+|---|---|---|---|
+| Passenger/MITP/GIS | Passenger wallet 0008, identity 0009, support 0010, notifications 0013, scheduler 0015 | Wallet ledger; Passenger identity/support/notification; Operations scheduler models | MAPPED |
+| Passenger/MITP/GIS | Passenger reports 0011 | PassengerReport and PassengerReportAttachment in support.report_models | Model classes observed; exact migration source path not recovered in this pass |
+| Passenger/MITP/GIS | Wallet index 0012 | Existing LedgerAccount mapping | MAPPED; no new table |
+| Passenger/MITP/GIS | Booking ownership 0014 | Existing bookings model, with migration-added ownership columns | Registered domain; exact model source not re-fetched |
+| Passenger/MITP/GIS | Fleet compliance 0016 | Fleet domain imported by candidate registries | UNRESOLVED; exact migration declarations and model/table correspondence not re-fetched |
+| Passenger/MITP/GIS | Map geometry and Koybe point 0017–0018 | Legacy Location, Terminal, Route, RouteStop in catalog.models | MAPPED to legacy public tables |
+| Passenger/MITP/GIS | MITP 0008_mitp_tracking | tracking_devices, vehicle_device_assignments, vehicle_telemetry | Legacy SQL/source-table exception; no ORM mapping observed |
+| Passenger/MITP/GIS | GIS 0020–0024 | geo.*, geo_audit.*, views, roles, RLS and provenance objects | SQL-first exceptions; not ORM entities |
+| Platform/Move | Platform 0008–0009 | Platform services, service areas, availability, service-role assignments | MAPPED |
+| Platform/Move | Platform identity/trust 0010–0011 | Platform account, identifier, credential, trust, session, challenge and login-attempt models | MAPPED |
+| Platform/Move | Challenge resend 0012 | account_challenge_requests | UNMAPPED in inspected identity.accounts module; owner/class or explicit Core-only exception required |
+| Platform/Move | Location consent 0013 | Consent, session and synthetic sample models | MAPPED |
+| Platform/Move | Move 0014–0015 | MoveRide, including service-area columns | MAPPED |
+| Cargo | Cargo 0019–0021 | Consignment, dispatch/tracking, carrier profile, delivery proof and exception models | MAPPED |
+| Cargo | Cargo evidence 0022–0023 | Evidence, holds, deletion requests, access grants, retention policies; hold review escalation field | MAPPED |
+| Cargo | Competing legal retention 0024 | Same revision ID in PR #50 and PR #51, with different schema/model contracts | CONFLICT; no selected mapping |
+| Cargo | PR #51 rights request 0025 | cargo_delivery_evidence_rights_requests | UNMAPPED in inspected evidence model module |
+| Cargo | PR #50 0025 / PR #51 0026 | Column-only additions to cargo_delivery_evidence | Candidate fields appear in their respective model variants; alternatives remain mutually exclusive |
+
+The machine-readable matrix records module names, exact migration/model blob SHAs where fetched, and whether each row is mapped, SQL-first, partially evidenced or unresolved. It deliberately does not turn missing evidence into a pass.
+
+### 10.2 Registry ownership findings
+
+The inspected registry blobs are not a unified registry:
+
+- PR #9: 8156d005d77d0244bcc25d93106f7689a5213b29 imports Platform but omits Location/Move.
+- PR #17: 48c78442410b81af0456a674c93321ee54144be6 adds Location/Move, but its source ancestry diverges from PR #9.
+- Passenger PR #43: bb72ab9926c06d2085bbd9e5c70b48c1ce6c262b imports passenger identity, notification, support/report, wallet and other passenger domains, but not Platform/Move/Location or the legacy MITP source tables.
+- GIS candidate: de92fc96e010bfe5dac05aa8832d2cdffca77bf9.
+- Cargo registry: c24eb5c6231c3aabc6559e3bfde38e0c4ae0928c.
+
+D3=C remains the accepted target architecture, not an implemented or verified result. No domain-owned manifest set, deterministic import-once union, duplicate-table check or metadata-completeness proof has been evidenced.
+
+### 10.3 New precise coverage gaps
+
+1. account_challenge_requests is created by Platform revision 0012_challenge_resend; no AccountChallengeRequest mapped class was found in the inspected identity.accounts.py. Another owner module or explicit Core-only treatment must be evidenced.
+2. Cargo PR #51 revision 0025_cargo_evidence_rights creates cargo_delivery_evidence_rights_requests; no corresponding mapped class was found in the inspected evidence_lifecycle.py.
+3. Passenger revision 0011_passenger_reports has model classes present, but the migration source path was not recovered on the candidate ref in this pass.
+4. Passenger revision 0016_fleet_compliance has a registered Fleet domain, but the exact migration-to-model correspondence remains unverified.
+5. MITP's three legacy source tables and GIS's geo/geo_audit SQL objects are not ORM mappings; they must remain explicit, owned SQL-first exceptions rather than appear as covered model tables.
+6. The registry candidates do not represent the complete combined stream set. No global coverage proof can be issued until the exact selected graph and its one central registry are reconciled.
+
+## 11. Consolidated A2 closure evidence register — current disposition
+
+This register separates **A2 closure blockers** from **downstream A3/A4/A5 acceptance**. Implementation work is not being pulled into A2, and the user's stage gates remain controlling.
+
+| Priority | Evidence ID | A2 closure item | Current evidence / gap | Required closure evidence | Disposition |
+|---:|---|---|---|---|---|
+| P0 | A2E-01 | Exact three-stream source graph | Passenger/MITP/GIS, Platform/Move and Cargo source lineages are recorded, but candidate histories are divergent and no selected integrated graph exists | Re-fetch exact candidate refs; verify all revision IDs, parent arrays, merge nodes, cycles, unintended heads and downgrade implications in one static graph report | BLOCKING |
+| P0 | A2E-02 | Migration-to-model ownership | MN-016 matrix records observed table/model mappings and explicit SQL-first exceptions; unresolved mappings remain for Platform account_challenge_requests, Cargo rights requests, Passenger 0011 source and Fleet 0016 | Resolve each named gap with exact source blob evidence or an explicit, owned SQL/Core-only exception; demonstrate full table coverage for the proposed graph | BLOCKING |
+| P0 | A2E-03 | D3=C central registry architecture | Five distinct candidate registry blobs; no domain-owned manifests or single import-once union demonstrated | Complete the A2 registry contract: domain ownership inventory, manifest paths, deterministic import order, duplicate table/model rules, metadata/tenant ownership rules and SQL-first exception register | BLOCKING |
+| P0 | A2E-04 | Cargo replacement retention governance | PR #50 and #51 both claim 0024_cargo_legal_retention but define different schema and follow-on revisions; PR #51 also adds an unmapped rights-request table | Preserve both as historical alternatives; reconcile MN-014 replacement design to D01–D14; obtain required Legal/DPO/Owner determinations and identify the one approved A3 schema contract | BLOCKING |
+| P1 | A2E-05 | Frozen platform scope | Platform A1 v1.1 remains frozen; v1.2 remains draft/unapproved | Preserve v1.1 as A2 scope and explicitly defer v1.2, or obtain separate Owner approval for a versioned amendment; do not silently replace the frozen baseline | BLOCKING only if v1.2 is required for this integration |
+| P1 | A2E-06 | Explicit Owner A2 closure | No explicit Owner closure decision is recorded | Present the completed evidence register, residual risks and exact references for Owner disposition; record explicit A2 closure or continued-open decision | BLOCKING |
+
+### 11.1 Downstream gates — tracked, not A2 closure blockers
+
+| Stage | Item | Current evidence | Required later evidence |
+|---|---|---|---|
+| A3 | Hybrid registry and model manifests | Architecture specified; not implemented | Implement only after A2 closure and separate A3 authorization; import-once and duplicate-table tests |
+| A3 | Integrated migration graph | Source parent chains recorded; no integrated Alembic graph | One approved candidate, unique revisions, one intended head, migration upgrade/downgrade/re-upgrade tests on isolated test data |
+| A3 | Passenger notification delivery | Inbox/preferences exist; transactional outbox/dispatcher/retry ledger not evidenced | Implement from MN-009 after A3 authorization; keep external channels disabled pending policy approval |
+| A3 | Unified product UI and capabilities | MN-015 is a specification, not implementation evidence | Implement shared web/Android design and role workflows only within approved A3 scope |
+| A4 | Passenger hosted API and Android device acceptance | PR #43 CI passed at its recorded exact head; external hosted API and physical-device acceptance remain unverified | Exact integrated-SHA HTTPS/CORS/cookie/CSRF and passenger journey checks; physical Android geolocation permission/revocation/session tests |
+| A4 | GIS provenance and map runtime | SQL-first schema and synthetic MapLibre fixture evidence exist; full integrated tenant/provenance acceptance is not established | Exact integrated-SHA tenant isolation, provenance/licensing, map publication and operational data tests |
+| A4 | Cargo evidence lifecycle | Candidate CI evidence exists for one historical alternative; no approved replacement integration | Exact integrated-SHA storage isolation, holds, rights requests, retention, deletion and restore/rollback acceptance |
+| A5 | Independent security review and deployment | Not run; no deployment authorization | Conduct independent review immediately before deployment, then obtain separate explicit A5 authorization |
+
+### 11.2 Scope and non-actions for this refresh
+
+This refresh inspected source files and migration declarations through GitHub and changed only MN-016 and MN-012 documentation on the existing A2 documentation branch. It did not modify application source, models, migrations, workflows, runtime configuration, secrets, databases, object storage or production services. It did not run migrations, dispatch workflows, merge/rebase/cherry-pick branches, select an A3 branch, implement features, provision services or deploy.
+
+### 11.3 Final A2 disposition
+
+- Model ownership and migration-to-model coverage: **PARTIALLY RECONCILED; NOT COMPLETE**.
+- Unified three-stream migration graph: **NOT VERIFIED**.
+- D3=C hybrid registry: **SPECIFIED; NOT IMPLEMENTED/VERIFIED**.
+- Cargo replacement retention: **DESIGN SPECIFIED; LEGAL/DPO/OWNER EVIDENCE AND UNIQUE REVISION CONTRACT OPEN**.
+- Current A2: **PARTIAL / NOT CLOSED**.
+- A3 implementation: **NOT AUTHORIZED**.
+- A5 deployment: **NOT AUTHORIZED**.
+
+The next A2 action is to resolve the named model-coverage exceptions and finish the static three-stream graph/registry contract on exact refs. No implementation branch is selected by this assessment.
