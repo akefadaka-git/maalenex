@@ -67,15 +67,24 @@ streams:
       frontend: "8_passed_build_passed"
       migration: "upgrade_downgrade_to_base_clean_reupgrade_passed"
     migrations:
-      - {revision: "0008_wallet_double_entry_ledger", parent: null, note: "Parent not asserted by this manifest"}
-      - {revision: "0008_mitp_tracking", parent: null, note: "Separate MITP root; parent not asserted"}
-      - {revision: "0018_koybe_boarding_point", parent: null, note: "Passenger lineage; full intermediate chain in source"}
-      - {revision: "0019_merge_passenger_mitp", parents: ["0018_koybe_boarding_point", "0008_mitp_tracking"], owner: "passenger_mitp_merge"}
-      - {revision: "0020_canonical_postgis_schema", parent: "0019_merge_passenger_mitp", owner: "GIS"}
-      - {revision: "0021_mitp_tracking_to_geo", parent: "0020_canonical_postgis_schema", owner: "GIS/MITP"}
-      - {revision: "0022_geo_publication_views", parent: "0021_mitp_tracking_to_geo", owner: "GIS"}
-      - {revision: "0023_geo_tenant_rls_permissions", parent: "0022_geo_publication_views", owner: "GIS"}
-      - {revision: "0024_geo_provenance_licensing", parent: "0023_geo_tenant_rls_permissions", owner: "GIS"}
+      - {revision: "0008_wallet_double_entry_ledger", parent: "0007_operator_invites_support", blob: "c2905288a21ad33ab8636444e094ea32e18fd47b", owner: "Passenger"}
+      - {revision: "0008_mitp_tracking", parent: "0007_operator_invites_support", blob: "1b107288a1dca52e78e926b9fe82da00524ef4e2", owner: "MITP"}
+      - {revision: "0009_passenger_identity", parent: "0008_wallet_double_entry_ledger", blob: "69bd0ca2e66019274c16b7e0a1da9e5af45e81fc", owner: "Passenger"}
+      - {revision: "0010_passenger_support_cases", parent: "0009_passenger_identity", blob: "296834e5287ff5ef14ce83432277af7f6cf3b182", owner: "Passenger"}
+      - {revision: "0011_passenger_reports", parent: "0010_passenger_support_cases", blob: "868e435f82f43dc45ca647a53bc2b4b678d4d130", owner: "Passenger"}
+      - {revision: "0012_passenger_wallet", parent: "0011_passenger_reports", blob: "1139f3fc14c0d33482ab3a24f8f983b437cb9340", owner: "Passenger"}
+      - {revision: "0013_passenger_notifications", parent: "0012_passenger_wallet", blob: "696c8b211994c21e35004265e59b1eb9de8b1ef7", owner: "Passenger"}
+      - {revision: "0014_verified_booking_ownership", parent: "0013_passenger_notifications", blob: "a19ff53c651e1e011ffa8b00d9f69ab807ada3b5", owner: "Passenger"}
+      - {revision: "0015_scheduler_operations_rbac", parent: "0014_verified_booking_ownership", blob: "64969cca8b288c4ced62e6e948c2d2293baac85f", owner: "Platform"}
+      - {revision: "0016_fleet_compliance", parent: "0015_scheduler_operations_rbac", blob: "6ede8bbaec61109ac31e524ff36d172cb0ab7317", owner: "Fleet"}
+      - {revision: "0017_passenger_map_geometry", parent: "0016_fleet_compliance", blob: "7c73b0944cf4330fc82f99ceda76e849061e0889", owner: "GIS"}
+      - {revision: "0018_koybe_boarding_point", parent: "0017_passenger_map_geometry", blob: "a0f72080b14d83e6ecabe66892cd9e0153e3a7cb", owner: "Passenger/GIS"}
+      - {revision: "0019_merge_passenger_mitp", parents: ["0018_koybe_boarding_point", "0008_mitp_tracking"], blob: "5c515b3b413b2ee46817b86066ce46f75c0f1331", owner: "Passenger/MITP merge"}
+      - {revision: "0020_canonical_postgis_schema", parent: "0019_merge_passenger_mitp", blob: "dae4c23375157f85eba672ee0a3995d2a44ffaf9", owner: "GIS"}
+      - {revision: "0021_mitp_tracking_to_geo", parent: "0020_canonical_postgis_schema", blob: "4d5212e75369d1915fdc11d3dfb75b3e05856471", owner: "GIS/MITP"}
+      - {revision: "0022_geo_publication_views", parent: "0021_mitp_tracking_to_geo", blob: "5c738a9574ba5e54291ba0687e858bd0184b2105", owner: "GIS"}
+      - {revision: "0023_geo_tenant_rls_permissions", parent: "0022_geo_publication_views", blob: "e9c0a440b69264c86689879e91f336cbb45e5bce", owner: "GIS"}
+      - {revision: "0024_geo_provenance_licensing", parent: "0023_geo_tenant_rls_permissions", blob: "4b970b9baf48c476b1601bd230e78b1c215ae313", owner: "GIS"}
     model_registry:
       observed_blob: "de92fc96e010bfe5dac05aa8832d2cdffca77bf9"
       status: "central_import_registry_observed; not yet D3=C hybrid manifest architecture"
@@ -114,9 +123,9 @@ streams:
     integration_status: "MIGRATION_REVISION_CHAIN_COMPATIBLE; SOURCE_BRANCH_ANCESTRY_DIVERGENT; REGISTRY_RECONCILIATION_REQUIRED"
   cargo:
     lineage:
-      - {revision: "0019_cargo_consignments", parent: "0018_koybe_boarding_point", pr: 45, head: "c2debf278e682f850c13a9866722376548bc792f"}
-      - {revision: "0020_cargo_dispatch_tracking", parent: "0019_cargo_consignments", pr: 46, head: "f0f221ce0ea2226c5f2fd2d8ec519c3b2e03a59b"}
-      - {revision: "0021_carrier_ops_delivery", parent: "0020_cargo_dispatch_tracking", pr: 47, head: "7ca507c5fc6e5aec05e6039a869b170abb616990"}
+      - {revision: "0019_cargo_consignments", parent: "0018_koybe_boarding_point", pr: 45, head: "c2debf278e682f850c13a9866722376548bc792f", blob: "8ae6264e55cd516393eb0985b1eeaa90e9636994"}
+      - {revision: "0020_cargo_dispatch_tracking", parent: "0019_cargo_consignments", pr: 46, head: "f0f221ce0ea2226c5f2fd2d8ec519c3b2e03a59b", blob: "4600e7c440e949b38eed2c8a5c43a12cdae3b7a7"}
+      - {revision: "0021_carrier_ops_delivery", parent: "0020_cargo_dispatch_tracking", pr: 47, head: "7ca507c5fc6e5aec05e6039a869b170abb616990", blob: "682462db94970f18e5fb17bc08d458db740c21ad"}
       - {revision: "0022_cargo_evidence_lifecycle", parent: "0021_carrier_ops_delivery", pr: 49, head: "3662887098211ac9f0b6c4ee3c4eb2401529f74b", migration_blob: "0e2705a7c551cbd5c7bde7d33b36e03c193d14f5"}
       - {revision: "0023_evidence_hold_review", parent: "0022_cargo_evidence_lifecycle", pr: 49, head: "3662887098211ac9f0b6c4ee3c4eb2401529f74b", migration_blob: "92e60d0018727cfc97ade420bdb8116e59055d89"}
     retention_alternatives:
