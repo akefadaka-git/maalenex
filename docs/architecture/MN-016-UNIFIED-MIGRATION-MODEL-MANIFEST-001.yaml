@@ -51,10 +51,16 @@ streams:
       branch: "feat/a3-maalenex-shared-platform-foundation"
       observed_head: "bfa99939f220502d1d680f29044bc59aff602af2"
       state: "open_draft"
+      base_branch: "feat/a3-passenger-mvp"
+      base_sha: "0a01631a21a823b720337d1d80aa690e5df347bc"
+      mergeable: false
     pr_17:
       branch: "fix/critical-location-consent-ci"
       observed_head: "51193cc7635853f9da3da0de1ba34eb12771185e"
       state: "open_draft"
+      base_branch: "feat/a3-location-consent-foundation"
+      base_sha: "f5fd9a0c0a894b1dc5810e61eb23d21b44c2b611"
+      mergeable: true
       recorded_base_sha: "f5fd9a0c0a894b1dc5810e61eb23d21b44c2b611"
       current_base_branch_sha: "5038b8cfd83a64d7e6ce43260b8dbb031444fd25"
       relation_to_pr_9_head: "63_ahead_1_behind"
@@ -63,7 +69,7 @@ streams:
       - {revision: "0012_account_challenge_resend_limits", parent: null, note: "Intermediate chain endpoint; inspect source before integration"}
       - {revision: "0013_location_consent_sessions", parent: null, note: "Parent must be refreshed from exact selected branch tip"}
       - {revision: "0014_move_rides", parent: null, note: "Parent must be refreshed from exact selected branch tip"}
-      - {revision: "0015_move_ride_service_areas", parent: null, note: "PR #17 adds this migration; exact parent must be refreshed"}
+      - {revision: "0015_move_ride_service_areas", parent: "0014_move_rides", pr: 17, migration_blob: "72ed2be4890b7e5cf43caabf3e1729d12061a643"}
     model_registry:
       observed_blob: "48c78442410b81af0456a674c93321ee54144be6"
       status: "separate_platform_registry; not yet D3=C hybrid manifest architecture"
@@ -73,14 +79,16 @@ streams:
       - {revision: "0019_cargo_consignments", parent: "0018_koybe_boarding_point", pr: 45, head: "c2debf278e682f850c13a9866722376548bc792f"}
       - {revision: "0020_cargo_dispatch_tracking", parent: "0019_cargo_consignments", pr: 46, head: "f0f221ce0ea2226c5f2fd2d8ec519c3b2e03a59b"}
       - {revision: "0021_carrier_ops_delivery", parent: "0020_cargo_dispatch_tracking", pr: 47, head: "7ca507c5fc6e5aec05e6039a869b170abb616990"}
-      - {revision: "0022_cargo_evidence_lifecycle", parent: null, pr: 49, head: "3662887098211ac9f0b6c4ee3c4eb2401529f74b", note: "Known sequence; exact parent recorded in MN-013 as previous Cargo revision"}
-      - {revision: "0023_evidence_hold_review", parent: null, pr: 49, head: "3662887098211ac9f0b6c4ee3c4eb2401529f74b", note: "Exact parent must be read from migration file before A3"}
+      - {revision: "0022_cargo_evidence_lifecycle", parent: "0021_carrier_ops_delivery", pr: 49, head: "3662887098211ac9f0b6c4ee3c4eb2401529f74b", migration_blob: "0e2705a7c551cbd5c7bde7d33b36e03c193d14f5"}
+      - {revision: "0023_evidence_hold_review", parent: "0022_cargo_evidence_lifecycle", pr: 49, head: "3662887098211ac9f0b6c4ee3c4eb2401529f74b", migration_blob: "92e60d0018727cfc97ade420bdb8116e59055d89"}
     retention_alternatives:
       - pr: 50
         head: "73fee61613e533bd75d1e7e85db8689ee1a4799b"
         revision: "0024_cargo_legal_retention"
         parent: "0023_evidence_hold_review"
         next_revision: "0025_audit_tombstone_review"
+        migration_file: "backend/migrations/versions/0024_cargo_legal_retention.py"
+        migration_blob: "0af064ccfcdb210066532e10221307cd3a4450a0"
         ci: "exact_head_not_verified"
         disposition: "preserve_historical_do_not_merge_unchanged"
       - pr: 51
@@ -88,6 +96,8 @@ streams:
         revision: "0024_cargo_legal_retention"
         parent: "0023_evidence_hold_review"
         next_revisions: ["0025_cargo_evidence_rights", "0026_cargo_evidence_dpo_controls"]
+        migration_file: "backend/migrations/versions/0024_cargo_evidence_legal_retention.py"
+        migration_blob: "e0c5bda100293c294ce6838c79a7a20256165591"
         ci:
           workflow_run_id: "45056584444"
           workflow_run_number: 691
