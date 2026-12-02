@@ -5,11 +5,11 @@
 **Prepared:** 2026-11-26  
 **Repository:** `akefadaka-git/maalenex`  
 **Baseline:** `main` at `c988b9d2a3b09c831daa4f1d17fa3b75f69e7e78`  
-**Status:** MN-001–MN-016 RECORDS DELIVERED; CURRENT A2 PARTIAL / NOT CLOSED
+**Status:** MN-001–MN-017 RECORDS DELIVERED; CURRENT A2 PARTIAL / NOT CLOSED
 
 ## 1. Purpose
 
-This register is the index for the MN-series work packages through MN-016. It records each package's scope, documentary evidence location, current status and gate effect. It is an index and status register; the individual MN records remain the detailed evidence sources.
+This register is the index for the MN-series work packages through MN-017. It records each package's scope, documentary evidence location, current status and gate effect. It is an index and status register; the individual MN records remain the detailed evidence sources.
 
 The MN-series is a MaaleNex-specific execution register. It does not incorporate another project's decisions or evidence.
 
