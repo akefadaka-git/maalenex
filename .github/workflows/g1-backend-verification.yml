@@ -108,6 +108,8 @@ jobs:
           tests/test_geo_iroka_evidence_provider.py
           tests/test_geo_iroka_evidence_view.py
           app/domains/geo/iroka_evidence.py
+          app/domains/geo/iroka_service.py
+          tests/test_geo_iroka_service.py
           app/integrations/iroka.py
           app/integrations/iroka_geo.py
           tests/test_iroka_integration_contract.py
