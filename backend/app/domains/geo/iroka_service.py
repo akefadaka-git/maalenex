@@ -5,6 +5,7 @@ business actions; the external gateway remains disabled until its trust profile
 is independently verified.
 """
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -26,7 +27,7 @@ def build_public_geo_iroka_request(
     actor_subject: str,
     policy_version: str,
     intent: GeoIntent,
-    locale: str,
+    locale: Literal["am", "en"],
     as_of: datetime,
     limit: int = 16,
 ) -> IrokaAuthorizationRequest:
@@ -45,7 +46,7 @@ def build_public_geo_iroka_request(
         actor_subject=actor_subject,
         policy_version=policy_version,
         intent=intent,
-        locale=locale,  # type: ignore[arg-type]
+        locale=locale,
         evidence=evidence,
         as_of=as_of,
     )
