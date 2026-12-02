@@ -237,14 +237,16 @@ The inspected registry blobs are not a unified registry:
 
 D3=C remains the accepted target architecture, not an implemented or verified result. No domain-owned manifest set, deterministic import-once union, duplicate-table check or metadata-completeness proof has been evidenced.
 
-### 10.3 New precise coverage gaps
+### 10.3 Coverage gaps — superseded by the 2026-12-02 exact-source refresh
 
-1. account_challenge_requests is created by Platform revision 0012_challenge_resend; no AccountChallengeRequest mapped class was found in the inspected identity.accounts.py. Another owner module or explicit Core-only treatment must be evidenced.
-2. Cargo PR #51 revision 0025_cargo_evidence_rights creates cargo_delivery_evidence_rights_requests; no corresponding mapped class was found in the inspected evidence_lifecycle.py.
-3. Passenger revision 0011_passenger_reports has model classes present, but the migration source path was not recovered on the candidate ref in this pass.
-4. Passenger revision 0016_fleet_compliance has a registered Fleet domain, but the exact migration-to-model correspondence remains unverified.
-5. MITP's three legacy source tables and GIS's geo/geo_audit SQL objects are not ORM mappings; they must remain explicit, owned SQL-first exceptions rather than appear as covered model tables.
-6. The registry candidates do not represent the complete combined stream set. No global coverage proof can be issued until the exact selected graph and its one central registry are reconciled.
+The earlier A2 snapshot identified possible missing mappings for Platform account_challenge_requests and Cargo cargo_delivery_evidence_rights_requests, and incomplete source recovery for Passenger reports and Fleet compliance. Exact source inspection in section 12 resolves those four items:
+
+- account_challenge_requests maps to AccountChallengeRequest in app.domains.identity.accounts.
+- cargo_delivery_evidence_rights_requests maps to CargoDeliveryEvidenceRightsRequest in both PR50 and PR51 variants; the variants have different field contracts.
+- Passenger 0011 report tables map to PassengerReport and PassengerReportAttachment.
+- Passenger 0016 fleet/trip tables map to VehicleComplianceDocument, TripOperationalException and SeatLayoutVersion.
+
+The remaining non-ORM items are explicit SQL-first exceptions: MITP legacy source tables, GIS geo/geo_audit schema objects and database-native roles, grants, views, policies and extensions. A global metadata-coverage proof still requires the A3 integrated graph and central registry implementation.
 
 ## 11. Consolidated A2 closure evidence register — current disposition
 
@@ -278,7 +280,7 @@ This refresh inspected source files and migration declarations through GitHub an
 
 ### 11.3 Final A2 disposition
 
-- Model ownership and migration-to-model coverage: **PARTIALLY RECONCILED; NOT COMPLETE**.
+- Model ownership and migration-to-model coverage: **ENUMERATED SOURCE MAPPINGS RECONCILED; integrated metadata parity remains A3 verification**.
 - Unified three-stream migration graph: **NOT VERIFIED**.
 - D3=C hybrid registry: **SPECIFIED; NOT IMPLEMENTED/VERIFIED**.
 - Cargo replacement retention: **DESIGN SPECIFIED; LEGAL/DPO/OWNER EVIDENCE AND UNIQUE REVISION CONTRACT OPEN**.
