@@ -23,6 +23,9 @@ def test_all_migration_backed_application_tables_are_registered():
         "cargo_delivery_evidence_copy_inventory",
         "cargo_delivery_evidence_tombstones",
         "cargo_delivery_evidence_destruction_certificates",
+        "notification_outbox_events",
+        "notification_delivery_attempts",
+        "notification_channel_consents",
         "ledger_postings",
         "passenger_accounts",
         "passenger_credentials",
@@ -82,6 +85,7 @@ def test_domain_manifests_own_every_registered_table_exactly_once():
         "audit",
         "bookings",
         "cargo",
+        "notifications",
         "catalog",
         "fares",
         "fleet",
@@ -103,7 +107,7 @@ def test_domain_manifests_own_every_registered_table_exactly_once():
 
 def test_model_modules_are_unique_and_deterministically_ordered():
     assert model_registry.MODEL_MODULES == tuple(sorted(set(model_registry.MODEL_MODULES)))
-    assert len(model_registry.MODEL_MODULES) == 21
+    assert len(model_registry.MODEL_MODULES) == 22
 
 
 def test_sql_first_objects_are_explicit_and_separate_from_orm_metadata():

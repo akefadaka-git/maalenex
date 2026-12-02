@@ -27,6 +27,17 @@ class Settings(BaseSettings):
     cargo_evidence_orphan_cleanup_enabled: bool = False
     cargo_evidence_orphan_grace_hours: int = 0
     scheduler_enabled: bool = False
+    notification_dispatcher_enabled: bool = False
+    notifications_email_enabled: bool = False
+    notifications_sms_enabled: bool = False
+    notifications_push_enabled: bool = False
+    notifications_whatsapp_business_enabled: bool = False
+    notifications_telegram_enabled: bool = False
+    notification_max_attempts: int = 5
+    notification_base_retry_seconds: int = 30
+    notification_max_retry_seconds: int = 3600
+    notification_lease_seconds: int = 90
+    notification_batch_size: int = 100
     identity_smtp_host: str | None = None
     identity_smtp_port: int = 587
     identity_smtp_username: str | None = None

@@ -17,6 +17,7 @@ MANIFEST_MODULES = (
     "app.domains.location.manifest",
     "app.domains.mitp.manifest",
     "app.domains.move.manifest",
+    "app.domains.notifications.manifest",
     "app.domains.organizations.manifest",
     "app.domains.passengers.manifest",
     "app.domains.platform.manifest",

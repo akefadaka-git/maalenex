@@ -73,6 +73,8 @@ jobs:
           app/routers/cargo_dispatch.py
           app/routers/cargo_carrier_operations.py
           app/routers/cargo_evidence_lifecycle.py
+          app/routers/passenger_auth.py
+          app/routers/passenger_notifications.py
           app/domains/identity/accounts.py
           app/domains/identity/account_service.py
           app/domains/identity/email_delivery.py
@@ -90,6 +92,9 @@ jobs:
           app/domains/cargo/service.py
           app/domains/cargo/dispatch_service.py
           app/domains/cargo/carrier_service.py
+          app/domains/notifications/models.py
+          app/domains/notifications/service.py
+          app/domains/identity/passenger_service.py
           app/db/model_registry.py
           app/domains/ledger/models.py
           app/domains/passengers/models.py
@@ -114,6 +119,9 @@ jobs:
           tests/test_cargo_delivery_evidence_storage.py
           tests/test_cargo_evidence_lifecycle_routes.py
           tests/test_cargo_retention_replacement.py
+          tests/test_passenger_identity.py
+          tests/test_passenger_notifications.py
+          tests/test_notification_outbox.py
       - name: Apply schema through canonical PostGIS baseline
         run: python -m alembic -c alembic.ini upgrade 0020_canonical_postgis_schema
       - name: Diagnose canonical base schema and Alembic connection
