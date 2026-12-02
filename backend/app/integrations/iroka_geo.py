@@ -92,9 +92,10 @@ def build_iroka_geo_request(
         resource="geography:public",
         policy_version=policy_version,
         requested_at=instant,
-        data_classification="PUBLIC",
+        data_classification="INTERNAL",
         context={
             "geo_scope": "public_published",
+            "geo_evidence_classification": "PUBLIC",
             "intent": intent,
             "locale": locale,
             "evidence_refs": ",".join(refs),
