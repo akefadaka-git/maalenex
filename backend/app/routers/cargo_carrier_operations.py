@@ -308,10 +308,6 @@ def review_delivery_proof(
     ).with_for_update())
     proof.status = payload.decision
     proof.review_reason = payload.reason
-    if payload.decision == "accepted":
-        evidence = db.scalar(select(CargoDeliveryEvidence).where(
-            CargoDeliveryEvidence.delivery_proof_id == proof.id
-        ).with_for_update())
     proof.reviewed_by = context.user.id
     proof.reviewed_at = datetime.now(UTC)
     if payload.decision == "accepted":

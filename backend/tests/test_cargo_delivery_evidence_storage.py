@@ -2,8 +2,8 @@ from io import BytesIO
 
 import pytest
 
-from app.domains.fleet import object_storage
 from app.domains.cargo.evidence_lifecycle import CargoDeliveryEvidenceRetentionPolicy
+from app.domains.fleet import object_storage
 
 
 class FakeS3:
