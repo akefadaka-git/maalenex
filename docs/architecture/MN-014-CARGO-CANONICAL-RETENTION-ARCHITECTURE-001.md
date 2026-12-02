@@ -263,3 +263,66 @@ A3 implementation acceptance (not authorized here):
 - Cargo legal/privacy closure: PARTIAL / NOT CLOSED.
 - Retention activation, scheduled deletion and production purge: DISABLED / NOT AUTHORIZED.
 - A3 implementation, migration execution, merge and A5 deployment: NOT AUTHORIZED by this record.
+
+
+---
+
+## 17. A2 replacement-governance contract closure — 2026-12-02
+
+### 17.1 Decision and scope
+
+The controlling architecture decision remains **MN-005-D01 = C: create one separately reconciled replacement Cargo retention model**. PR #50 and PR #51 remain historical alternatives. Neither branch is the canonical design, and neither may be merged unchanged.
+
+This section closes the *architecture reconciliation contract* for A2. It does not close the external Legal/DPO determinations, approve statutory retention periods, activate a retention policy, or authorize production deletion.
+
+### 17.2 Exact collision and model ownership
+
+Both alternatives declare Alembic revision ID 0024_cargo_legal_retention with parent 0023_evidence_hold_review, but they are not interchangeable:
+
+| Evidence | PR #50 | PR #51 |
+|---|---|---|
+| Exact head | 73fee61613e533bd75d1e7e85db8689ee1a4799b | b81e788b55bb5c988d77412ce54f483106675e82 |
+| Revision 0024 migration blob | 0af064ccfcdb210066532e10221307cd3a4450a0 | e0c5bda100293c294ce6838c79a7a20256165591 |
+| Schema approach | Creates the rights-request table in 0024 and adds category/legal/tombstone/hold review fields | Adds category/legal/tombstone/hold review fields in 0024; creates rights-request table in 0025 |
+| Rights-request model blob | 022feb4e3d45a1174eaf8b1ed24689b2749d0e65 | 3de847294781b845bddd1e52b5d453e60ec92ea9 |
+| Rights-request contract | requested_by_reference, decision, decision_reason, reviewed_by, reviewed_at | request_reference, assessed_by, assessed_at, assessment_note |
+| Follow-on revisions | 0025_audit_tombstone_review | 0025_cargo_evidence_rights, then 0026_evidence_dpo_controls |
+| Exact-head CI | Not verified in the reviewed evidence | Run #691, 45056584444, success; 155 passed, 9 skipped |
+
+The rights-request table is **not unmapped** in either inspected alternative: both evidence_lifecycle.py variants contain CargoDeliveryEvidenceRightsRequest. The issue is a divergent schema and workflow vocabulary, not absence of an ORM class. The canonical replacement must define one request state machine, one actor/assessment vocabulary, and one migration sequence. It must not combine both schemas by simply adding all fields.
+
+### 17.3 Canonical replacement contract
+
+The A2 replacement contract is:
+
+1. Preserve the existing 0019–0023 migration history as the source baseline; do not rewrite it.
+2. Assign a new unique revision identifier and parent only after A3 has a separately approved integrated graph baseline. No revision number or ID is reserved in A2.
+3. Define a versioned retention-policy record that is inactive by default. No duration is statutory or activated merely because a value appears in candidate source code.
+4. Use explicit multi-axis classification: accounting record, commercial correspondence, ordinary operational evidence, personal-data overlay, sensitive-data overlay, classification completeness and authoritative trigger date.
+5. For overlapping mandatory classes, use the latest applicable mandatory deadline. Missing or disputed classification, trigger, legal basis or reviewer evidence fails closed.
+6. Keep rights requests as separately auditable cases. A request never directly deletes evidence. Record request type, verified reference, identity/scope review, Legal/DPO assessment, decision, reason, actor and timestamps.
+7. Keep legal holds independent from ordinary retention. Active holds block deletion; issuance, review and written release require attributable authority and an audit trail.
+8. Use one deletion eligibility interlock for manual, scheduled, orphan-cleanup, replica, backup and restore pathways. Require dry-run, scoped authorization, dual control for high-impact batches, idempotency, kill switch, copy reconciliation and post-execution verification.
+9. Keep tombstones, audit events and destruction certificates as separate minimized record classes, each with its own approved purpose, trigger and retention decision.
+10. Keep all retention activation, scheduled purge and production deletion disabled until D01–D14 evidence, Legal/DPO determinations, Owner acceptance and A4 operational verification are complete.
+
+### 17.4 Legal and Owner evidence boundary
+
+The controlled Cargo package in PR #52 (head b7d025e2e23be9359e4f648b8b88c3dcb3e455e5) remains open/draft and has no recorded pull-request reviews. Its C06 record states:
+
+- Ten years from deletion of the underlying evidence for tombstones is a professional determination, not a universal statutory period.
+- Five years from creation of each audit entry is a professional recommendation, not a statutory period.
+- Destruction-certificate retention is not determined/verified.
+- The DPIA confirmation is limited and does not constitute a complete platform DPIA.
+- The Project Owner's written activation approval has not been given.
+
+D01 remains unresolved; D02 remains undetermined; D03/D04 are partial; D05–D08 are unresolved; D09 is software-only partial; D10 is engineering-only partial; D11/D12 are partial; D13/D14 are partial. These are not closed by the technical replacement specification.
+
+### 17.5 Final disposition
+
+- **A2 architecture reconciliation:** CLOSED for the replacement contract and PR #50/#51 collision disposition.
+- **Legal/DPO/Owner governance closure:** OPEN; evidence and approvals remain outstanding.
+- **Retention schedule approval:** NOT GIVEN.
+- **Retention policy activation / production purge / deletion scheduler:** DISABLED / NOT AUTHORIZED.
+- **A3 implementation:** NOT AUTHORIZED by this document.
+- **A5 deployment:** NOT AUTHORIZED.
