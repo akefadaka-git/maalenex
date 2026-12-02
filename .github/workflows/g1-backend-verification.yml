@@ -108,6 +108,11 @@ jobs:
           tests/test_geo_iroka_evidence_provider.py
           tests/test_geo_iroka_evidence_view.py
           app/domains/geo/iroka_evidence.py
+          app/integrations/iroka.py
+          app/integrations/iroka_geo.py
+          tests/test_iroka_integration_contract.py
+          tests/test_iroka_geo_context.py
+          tests/test_iroka_geo_maps_compatibility.py
           migrations/versions/0025_geo_iroka_public_evidence.py
           tests/test_geo_publication_leakage.py
           tests/test_model_registry_migration_coverage.py
@@ -200,6 +205,12 @@ jobs:
           RUN_GEO_PROVENANCE_INTEGRATION: "1"
         run: python -m pytest -q tests/test_geo_provenance.py
 
+      - name: Verify MN-IROKA-IFACE-001 contract and Maps compatibility
+        run: >-
+          python -m pytest -q
+          tests/test_iroka_integration_contract.py
+          tests/test_iroka_geo_context.py
+          tests/test_iroka_geo_maps_compatibility.py
       - name: Verify A3.9 IROKA public evidence view and provider
         env:
           RUN_GEO_IROKA_EVIDENCE_INTEGRATION: "1"
