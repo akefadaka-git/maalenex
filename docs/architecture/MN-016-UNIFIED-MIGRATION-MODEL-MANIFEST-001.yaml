@@ -240,7 +240,8 @@ model_ownership_coverage:
           owner: "Passenger Reports"
           models: ["PassengerReport", "PassengerReportAttachment"]
           module: "app.domains.support.report_models"
-          status: "MODEL MAPPING OBSERVED; exact migration source path could not be re-fetched on the candidate ref"
+          status: "MAPPED; exact migration source, revision and both table declarations verified"
+          migration_blob: "868e435f82f43dc45ca647a53bc2b4b678d4d130"
           model_blob: "8c6c8dbd9fe252c89d0d2b0a8522e7698ab2ee0f"
         - revisions: ["0012_passenger_wallet"]
           tables: ["ledger_accounts"]
@@ -270,11 +271,14 @@ model_ownership_coverage:
           status: "MAPPED; migration and model names observed"
           model_blob: "d847e9c53b7a56cb69f52687ccf28d77efbe1bbd"
         - revisions: ["0016_fleet_compliance"]
-          tables: ["fleet compliance objects; exact table inventory not re-fetched"]
-          owner: "Fleet"
-          models: ["Fleet model inventory not reconciled to this revision"]
-          module: "app.domains.fleet.models"
-          status: "UNRESOLVED; migration source could not be fetched on the candidate ref"
+          tables: ["vehicle_compliance_documents", "trip_operational_exceptions", "seat_layout_versions (column alteration)"]
+          owner: "Fleet/Trips"
+          models: ["VehicleComplianceDocument", "TripOperationalException", "SeatLayoutVersion"]
+          module: "app.domains.fleet.models; app.domains.trips.models"
+          status: "MAPPED; create-table and altered-table declarations verified"
+          migration_blob: "6ede8bbaec61109ac31e524ff36d172cb0ab7317"
+          fleet_model_blob: "175eb6a2eabdb3e7707db065dd5cf87032b6fd8d"
+          trips_model_blob: "e3f7b95ab15763a42e0aedef80af3511d4b502ab"
         - revisions: ["0017_passenger_map_geometry", "0018_koybe_boarding_point"]
           tables: ["locations", "routes", "terminals"]
           owner: "Passenger/GIS"
@@ -457,7 +461,6 @@ model_ownership_coverage:
         observed_blob: "c24eb5c6231c3aabc6559e3bfde38e0c4ae0928c"
         status: "MODULE IMPORTS OBSERVED; not a D3=C domain-manifest implementation"
   unresolved_coverage:
-    - "Passenger 0011 migration source file path and 0016 fleet migration declarations require exact-ref recovery before marking fully verified."
     - "Platform 0012 account_challenge_requests needs a mapped owner/class or explicit Core-only exception."
     - "Cargo PR51 0025 cargo_delivery_evidence_rights_requests needs a mapped model or an explicit SQL/Core-only exception."
     - "MITP legacy source tables and GIS geo schema remain deliberate SQL-first exceptions and require explicit ownership/metadata contracts."
