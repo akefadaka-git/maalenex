@@ -23,6 +23,39 @@ governance:
     - "Do not run migrations or connect to production databases."
 streams:
   passenger_mitp_gis:
+    passenger_candidate:
+      pr: 43
+      branch: "feat/passenger-backend-connectivity-foundation"
+      observed_head: "b4943934e052d09c5d3c9f58926c990f344ebbab"
+      base_branch: "fix/passenger-password-minimum-six"
+      base_sha: "5640e9067aef5c8a1cb9fada32bf5123aa693162"
+      exact_head_ci:
+        backend_run_id: "46238840520"
+        backend_run_number: 889
+        android_run_id: "46238840642"
+        android_run_number: 266
+      ancestry:
+        pr38_head: "046da5e6cb435f2c9baeb2228fc9918287bd584e"
+        pr38_to_pr43: "374_ahead_0_behind; PR38 notification implementation is an ancestor of PR43 head"
+        main_to_pr43: "749_ahead_6_behind; divergent; stale relative to current main"
+        gis_candidate_head: "3c3eeb7a211e4978f95140e36f7f4da5d9e52c67"
+        pr43_to_gis_candidate: "202_ahead_749_behind; divergent; merge base 78884c0f2609edbfc94a24e42d84824bff9eed20"
+      notification_architecture:
+        inbox: "implemented in PR38 and present as ancestor of PR43"
+        outbox_dispatcher: "not evidenced in inspected notification service/model/migration"
+        external_email_sms: "disabled"
+      migrations:
+        - {revision: "0008_wallet_double_entry_ledger", parent: "0007_operator_invites_support", pr: 43, migration_blob: "c2905288a21ad33ab8636444e094ea32e18fd47b"}
+        - {revision: "0009_passenger_identity", parent: "0008_wallet_double_entry_ledger", pr: 43, migration_blob: "69bd0ca2e66019274c16b7e0a1da9e5af45e81fc"}
+        - {revision: "0010_passenger_support_cases", parent: "0009_passenger_identity", pr: 43, migration_blob: "296834e5287ff5ef14ce83432277af7f6cf3b182"}
+        - {revision: "0011_passenger_reports", parent: "0010_passenger_support_cases", pr: 43, migration_blob: "868e435f82f43dc45ca647a53bc2b4b678d4d130"}
+        - {revision: "0012_passenger_wallet", parent: "0011_passenger_reports", pr: 43, migration_blob: "1139f3fc14c0d33482ab3a24f8f983b437cb9340"}
+        - {revision: "0013_passenger_notifications", parent: "0012_passenger_wallet", pr: 43, migration_blob: "696c8b211994c21e35004265e59b1eb9de8b1ef7"}
+        - {revision: "0014_verified_booking_ownership", parent: "0013_passenger_notifications", pr: 43, migration_blob: "a19ff53c651e1e011ffa8b00d9f69ab807ada3b5"}
+        - {revision: "0015_scheduler_operations_rbac", parent: "0014_verified_booking_ownership", pr: 43, migration_blob: "64969cca8b288c4ced62e6e948c2d2293baac85f"}
+        - {revision: "0016_fleet_compliance", parent: "0015_scheduler_operations_rbac", pr: 43, migration_blob: "6ede8bbaec61109ac31e524ff36d172cb0ab7317"}
+        - {revision: "0017_passenger_map_geometry", parent: "0016_fleet_compliance", pr: 43, migration_blob: "7c73b0944cf4330fc82f99ceda76e849061e0889"}
+        - {revision: "0018_koybe_boarding_point", parent: "0017_passenger_map_geometry", pr: 43, migration_blob: "a0f72080b14d83e6ecabe66892cd9e0153e3a7cb"}
     branch: "feat/a3-canonical-postgis-integration"
     observed_head: "3c3eeb7a211e4978f95140e36f7f4da5d9e52c67"
     code_verification_commit: "9750d2cba123a7c2567ef5c9bce3511f9ce0382e"
