@@ -34,7 +34,7 @@ def test_public_reader_is_non_login_and_only_has_sanitized_view_access():
             assert tuple(schemas) == (True, False)
 
             for view in (
-                "locations", "terminals", "routes", "route_stops", "boundaries", "roads"
+                "locations", "terminals", "routes", "route_stops", "boundaries", "roads", "iroka_evidence"
             ):
                 assert connection.execute(text("""
                     SELECT has_table_privilege(
@@ -71,7 +71,7 @@ def test_public_view_columns_exclude_tenant_and_operational_identifiers():
             by_view.setdefault(view, set()).add(column)
 
         assert set(by_view) == {
-            "locations", "terminals", "routes", "route_stops", "boundaries", "roads"
+            "locations", "terminals", "routes", "route_stops", "boundaries", "roads", "iroka_evidence"
         }
         forbidden = {
             "organization_id", "device_id", "device_identifier",
