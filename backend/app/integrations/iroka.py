@@ -4,8 +4,8 @@ This module intentionally contains no network transport until IROKA publishes
 and verifies a deployed service contract and service-credential profile.
 """
 from datetime import UTC, datetime
-from typing import Literal, Protocol
 from uuid import UUID
+from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
