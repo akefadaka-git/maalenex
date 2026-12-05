@@ -1,6 +1,7 @@
 import { apiFetch, appHref } from "../../api";
 import { useEffect, useRef, useState } from "react";
 import maplibregl, { type Map as MapLibreMap } from "maplibre-gl";
+import { loadPublicMapStyle } from "./publicMapStyle";
 import type { FeatureCollection, Point } from "geojson";
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./public-map.css";
@@ -46,52 +47,63 @@ export default function InternalGeoMap() {
   const [working, setWorking] = useState(false);
 
   useEffect(() => {
-    if (!containerRef.current) return;
-    const map = new maplibregl.Map({
-      container: containerRef.current,
-      style: "/maps/maalenex-public-style.json",
-      center: [38, 9],
-      zoom: 5,
-      minZoom: 3,
-      maxZoom: 18,
+    const controller = new AbortController();
+    let map: MapLibreMap | null = null;
+
+    loadPublicMapStyle(controller.signal).then((style) => {
+      if (controller.signal.aborted || !containerRef.current) return;
+      map = new maplibregl.Map({
+        container: containerRef.current,
+        style,
+        center: [38, 9],
+        zoom: 5,
+        minZoom: 3,
+        maxZoom: 18,
+      });
+      mapRef.current = map;
+      map.addControl(new maplibregl.NavigationControl(), "top-right");
+      map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
+      map.once("load", () => {
+        map?.addSource("internal-vehicle-positions", {
+          type: "geojson",
+          data: EMPTY,
+        });
+        map?.addLayer({
+          id: "internal-vehicle-position-points",
+          type: "circle",
+          source: "internal-vehicle-positions",
+          paint: {
+            "circle-radius": ["interpolate", ["linear"], ["zoom"], 5, 5, 14, 9],
+            "circle-color": ["case", ["boolean", ["get", "is_synthetic"], false], "#d18a35", "#176b57"],
+            "circle-stroke-color": "#ffffff",
+            "circle-stroke-width": 2,
+          },
+        });
+        map?.addLayer({
+          id: "internal-vehicle-position-labels",
+          type: "symbol",
+          source: "internal-vehicle-positions",
+          layout: {
+            "text-field": ["get", "vehicle_id"],
+            "text-size": 10,
+            "text-offset": [0, 1.3],
+            "text-optional": true,
+          },
+          paint: { "text-color": "#173b34", "text-halo-color": "#ffffff", "text-halo-width": 1.2 },
+        });
+        setMapReady(true);
+        setStatus("Map ready. Sign in and select an organization to load its vehicle positions.");
+      });
+      map.on("error", () => setStatus("Map renderer or public base geography is unavailable."));
+    }).catch(() => {
+      if (!controller.signal.aborted) {
+        setStatus("Map style or API origin is unavailable. Configure VITE_API_BASE_URL and check the Martin service.");
+      }
     });
-    mapRef.current = map;
-    map.addControl(new maplibregl.NavigationControl(), "top-right");
-    map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
-    map.once("load", () => {
-      map.addSource("internal-vehicle-positions", {
-        type: "geojson",
-        data: EMPTY,
-      });
-      map.addLayer({
-        id: "internal-vehicle-position-points",
-        type: "circle",
-        source: "internal-vehicle-positions",
-        paint: {
-          "circle-radius": ["interpolate", ["linear"], ["zoom"], 5, 5, 14, 9],
-          "circle-color": ["case", ["boolean", ["get", "is_synthetic"], false], "#d18a35", "#176b57"],
-          "circle-stroke-color": "#ffffff",
-          "circle-stroke-width": 2,
-        },
-      });
-      map.addLayer({
-        id: "internal-vehicle-position-labels",
-        type: "symbol",
-        source: "internal-vehicle-positions",
-        layout: {
-          "text-field": ["get", "vehicle_id"],
-          "text-size": 10,
-          "text-offset": [0, 1.3],
-          "text-optional": true,
-        },
-        paint: { "text-color": "#173b34", "text-halo-color": "#ffffff", "text-halo-width": 1.2 },
-      });
-      setMapReady(true);
-      setStatus("Map ready. Sign in and select an organization to load its vehicle positions.");
-    });
-    map.on("error", () => setStatus("Map renderer or public base geography is unavailable."));
+
     return () => {
-      map.remove();
+      controller.abort();
+      map?.remove();
       mapRef.current = null;
     };
   }, []);
