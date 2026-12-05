@@ -12,7 +12,7 @@ def migration_scripts() -> ScriptDirectory:
 
 
 def test_consolidated_migration_history_has_one_head() -> None:
-    assert migration_scripts().get_heads() == ["0029_geo_publication_expiry_attribution"]
+    assert migration_scripts().get_heads() == ["0029_geo_pub_expiry"]
 
 
 def test_platform_move_stream_joins_the_iroka_enabled_gis_head():
@@ -69,7 +69,7 @@ def test_mitp_runtime_security_follows_notification_outbox():
 
 
 def test_publication_expiry_and_attribution_follow_mitp_runtime_security():
-    publication = migration_scripts().get_revision("0029_geo_publication_expiry_attribution")
+    publication = migration_scripts().get_revision("0029_geo_pub_expiry")
     assert publication is not None
     assert publication.down_revision == "0028_mitp_runtime_security"
 
