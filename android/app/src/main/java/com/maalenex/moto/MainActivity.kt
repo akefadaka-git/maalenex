@@ -138,7 +138,7 @@ class MainActivity : Activity() {
                         return
                     }
                     android.util.Log.i(TAG, "WEBVIEW_PAGE_FINISHED url=$url")
-                    if (url != APP_ENTRY_URL) {
+                    if (url.substringBefore("#") != APP_ENTRY_URL) {
                         android.util.Log.w(TAG, "WEBVIEW_JS_PROBE_SKIPPED unexpected_document")
                         return
                     }
