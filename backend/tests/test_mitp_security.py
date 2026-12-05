@@ -2,9 +2,13 @@ from datetime import UTC, datetime
 
 import pytest
 from cryptography.fernet import Fernet
+from pydantic import SecretStr
 from pydantic import ValidationError
 
+from app.core.config import settings
 from app.domains.geo.mitp_runtime import (
+    TelemetryRejected,
+    _configured_encryption_key,
     TelemetryPayload,
     decrypt_credential,
     encrypt_credential,
@@ -105,3 +109,13 @@ def test_mitp_device_management_routes_require_staff_session():
         params={"organization_id": str(uuid4())},
     )
     assert response.status_code == 401
+
+
+def test_device_runtime_fails_closed_without_a_valid_encryption_key(monkeypatch):
+    monkeypatch.setattr(settings, "mitp_device_encryption_key", None)
+    with pytest.raises(TelemetryRejected, match="device_security_not_configured"):
+        _configured_encryption_key()
+
+    monkeypatch.setattr(settings, "mitp_device_encryption_key", SecretStr("not-a-fernet-key"))
+    with pytest.raises(TelemetryRejected, match="device_security_not_configured"):
+        _configured_encryption_key()
