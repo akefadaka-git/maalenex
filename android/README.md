@@ -22,7 +22,7 @@ Packaged Android builds must provide `VITE_API_BASE_URL` as the public HTTPS ori
 Build the frontend before packaging:
 ```sh
 cd frontend
-npm ci
+npm install --no-package-lock --no-audit --no-fund
 npm test
 npm run typecheck
 VITE_API_BASE_URL=https://api.example.et npm run build
@@ -32,6 +32,6 @@ gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
 
 ## Current product boundary
 
-The packaged UI contains the full platform screen foundation: dashboard, map preview, wallet, profile, login, registration, Help, Report, and About. Passenger authentication, persistent profile storage, live map provider connectivity, wallet API integration, payment-provider connectivity, and real-money movement are not yet enabled. The wallet ledger is an internal backend accounting foundation only.
+The packaged UI includes passenger journey search and booking holds, booking access verification, booking details and support cases, passenger login/registration/profile, notification inbox/preferences, and public/internal map routes. Passenger authentication is connected through the configurable API client, but a real API origin and production CORS/cookie settings remain deployment inputs. Public map tiles require the separate Martin endpoint and remain in the later GIS integration work package. Payment, ticketing, and real-money movement remain disabled.
 
 No privileged JavaScript bridge, production API connectivity, or live financial operation is included. Android build/emulator success does not establish physical-device, accessibility, independent security-review, or production readiness.
