@@ -102,6 +102,17 @@ ON geo.vehicle_positions TO maalenex_geo_telemetry_ingester
 GRANT INSERT ON geo.vehicle_positions TO maalenex_geo_telemetry_ingester
 """)
     op.execute("""
+CREATE POLICY p_vehicle_positions_telemetry_synthetic_only
+ON geo.vehicle_positions
+AS RESTRICTIVE
+FOR INSERT
+TO maalenex_geo_telemetry_ingester
+WITH CHECK (
+    organization_id = geo.current_organization_id()
+    AND is_synthetic = true
+)
+""")
+    op.execute("""
 GRANT EXECUTE ON FUNCTION geo.current_organization_id()
 TO maalenex_geo_telemetry_ingester
 """)
@@ -163,6 +174,7 @@ FROM CURRENT_USER
     op.execute("REVOKE EXECUTE ON FUNCTION geo.resolve_device_tenant(text) FROM CURRENT_USER")
     op.execute("REVOKE USAGE ON SCHEMA geo FROM CURRENT_USER")
     op.execute("DROP FUNCTION IF EXISTS geo.resolve_device_tenant(text)")
+    op.execute("DROP POLICY IF EXISTS p_vehicle_positions_telemetry_synthetic_only ON geo.vehicle_positions")
     op.execute("DROP INDEX IF EXISTS geo.uq_geo_mitp_runtime_source")
     op.execute("""
 REVOKE INSERT ON geo.vehicle_positions FROM maalenex_geo_telemetry_ingester
