@@ -173,11 +173,15 @@ def list_devices(
 def register_device(
     payload: DeviceRegistration,
     request: Request,
+    response: Response,
     organization_id: UUID,
     context: StaffContextDep,
     db: DatabaseSession,
 ) -> dict:
     require_csrf(request, context)
+    response.headers["Cache-Control"] = "no-store, private"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Vary"] = "Cookie"
     encryption_key = _require_encryption_key()
     _authorize(db, context, organization_id, "platform.tracking.manage")
 
@@ -396,11 +400,15 @@ def end_device_assignment(
 def rotate_device_credential(
     device_id: UUID,
     request: Request,
+    response: Response,
     organization_id: UUID,
     context: StaffContextDep,
     db: DatabaseSession,
 ) -> dict:
     require_csrf(request, context)
+    response.headers["Cache-Control"] = "no-store, private"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Vary"] = "Cookie"
     encryption_key = _require_encryption_key()
     _authorize(db, context, organization_id, "platform.tracking.manage")
     device = db.execute(text("""
