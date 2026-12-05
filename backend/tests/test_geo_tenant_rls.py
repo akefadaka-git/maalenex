@@ -446,6 +446,30 @@ def test_telemetry_ingester_is_tenant_scoped_and_has_append_only_column_limited_
                     "position": uuid4(), "org_b": org_b, "device_b": fixtures[1][2],
                     "vehicle_b": fixtures[1][1], "source_b": fixtures[1][3],
                 })
+
+        with pytest.raises(DBAPIError):
+            with engine.begin() as connection:
+                connection.execute(text("SET LOCAL ROLE maalenex_geo_telemetry_ingester"))
+                connection.execute(text("""
+                    SELECT pg_catalog.set_config(
+                        'app.current_organization_id', :org, true
+                    )
+                """), {"org": str(org_a)})
+                connection.execute(text("""
+                    INSERT INTO geo.vehicle_positions (
+                        id, organization_id, device_id, vehicle_id, source_id, sequence,
+                        recorded_at, received_at, geom, speed_kph, heading_degrees,
+                        accuracy_meters, is_synthetic
+                    ) VALUES (
+                        :position, :org, :device, :vehicle, :source, 99,
+                        now(), now(), ST_SetSRID(ST_MakePoint(37.3, 6.3), 4326),
+                        12, 90, 5, false
+                    )
+                """), {
+                    "position": uuid4(), "org": org_a, "device": fixtures[0][2],
+                    "vehicle": fixtures[0][1], "source": fixtures[0][3],
+                })
+
     finally:
         engine.dispose()
 
