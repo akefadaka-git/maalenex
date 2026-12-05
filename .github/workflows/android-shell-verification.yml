@@ -6,6 +6,7 @@ on:
     paths:
       - "android/**"
       - "frontend/**"
+      - "backend/**"
       - ".github/scripts/android-emulator-smoke.sh"
       - ".github/scripts/verify-android-web-csp.py"
       - ".github/workflows/android-shell-verification.yml"
