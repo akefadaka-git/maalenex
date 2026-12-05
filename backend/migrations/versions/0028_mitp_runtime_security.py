@@ -213,7 +213,11 @@ FROM CURRENT_USER
 """)
     op.execute("REVOKE EXECUTE ON FUNCTION geo.resolve_device_tenant(text) FROM CURRENT_USER")
     op.execute("REVOKE USAGE ON SCHEMA geo FROM CURRENT_USER")
-    op.execute("DROP FUNCTION IF EXISTS geo.resolve_active_device_vehicle(uuid, uuid)")
+    op.execute("""
+REVOKE EXECUTE ON FUNCTION geo.resolve_active_device_vehicle(uuid, uuid)
+FROM maalenex_geo_telemetry_ingester
+""")
+        op.execute("DROP FUNCTION IF EXISTS geo.resolve_active_device_vehicle(uuid, uuid)")
     op.execute("DROP FUNCTION IF EXISTS geo.resolve_device_tenant(text)")
     op.execute("DROP POLICY IF EXISTS p_vehicle_positions_telemetry_synthetic_only ON geo.vehicle_positions")
     op.execute("DROP INDEX IF EXISTS geo.uq_geo_mitp_runtime_source")
@@ -237,10 +241,6 @@ REVOKE SELECT (
 REVOKE SELECT (
     id, organization_id, provider, source_name, publication_eligible
 ) ON geo.data_sources FROM maalenex_geo_telemetry_ingester
-""")
-    op.execute("""
-REVOKE EXECUTE ON FUNCTION geo.resolve_active_device_vehicle(uuid, uuid)
-FROM maalenex_geo_telemetry_ingester
 """)
     op.execute("""
 REVOKE EXECUTE ON FUNCTION geo.current_organization_id()
