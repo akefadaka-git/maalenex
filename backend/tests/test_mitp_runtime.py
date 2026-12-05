@@ -117,7 +117,7 @@ def test_canonical_ingestion_authenticates_appends_and_enforces_replay_and_rate_
     organization_id = vehicle_id = device_id = source_id = None
 
     try:
-        organization_id, vehicle_id, device_id, source_id, device_identifier = _create_fixture(
+        organization_id, _, _, _, device_identifier = _create_fixture(
             engine, raw_credential, key
         )
         payload = _payload(now)
