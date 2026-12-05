@@ -53,3 +53,16 @@ export function appHref(path: string, appOrigin = window.location.origin): strin
   }
   return path;
 }
+
+
+export function resolveAppRoute(
+  appOrigin: string,
+  pathname: string,
+  hash: string,
+  currentPackagedRoute = "/",
+): string {
+  if (appOrigin !== APP_ASSET_ORIGIN) return pathname;
+  if (!hash.startsWith("#/")) return currentPackagedRoute;
+  const candidate = hash.slice(1);
+  return TRUSTED_APP_PATHS.has(candidate) ? candidate : currentPackagedRoute;
+}
