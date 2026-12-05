@@ -92,7 +92,6 @@ export default function InternalGeoMap() {
           paint: { "text-color": "#173b34", "text-halo-color": "#ffffff", "text-halo-width": 1.2 },
         });
         setMapReady(true);
-        setStatus("Map ready. Sign in and select an organization to load its vehicle positions.");
       });
       map.on("error", () => setStatus("Map renderer or public base geography is unavailable."));
     }).catch(() => {
