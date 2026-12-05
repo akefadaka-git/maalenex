@@ -551,3 +551,34 @@ def test_mitp_database_capabilities_are_nonlogin_noninherit_and_set_only():
             assert all(not row["inherit_option"] and row["set_option"] for row in memberships)
     finally:
         engine.dispose()
+
+
+def test_telemetry_resolver_rejects_inactive_or_unapproved_vehicle():
+    engine = create_engine(settings.database_url)
+    organization_id, vehicle_id, device_id, source_id, position_id = (
+        uuid4(), uuid4(), uuid4(), uuid4(), uuid4()
+    )
+    try:
+        with engine.begin() as connection:
+            _insert_tenant_fixture(
+                connection, organization_id, vehicle_id, device_id, source_id, position_id
+            )
+            _insert_active_assignment(connection, organization_id, device_id, vehicle_id)
+            connection.execute(text("""
+                UPDATE public.vehicles SET review_status = 'pending'
+                WHERE id = :vehicle AND organization_id = :org
+            """), {"vehicle": vehicle_id, "org": organization_id})
+
+        with engine.begin() as connection:
+            connection.execute(text("SET LOCAL ROLE maalenex_geo_telemetry_ingester"))
+            connection.execute(text("""
+                SELECT pg_catalog.set_config(
+                    'app.current_organization_id', :org, true
+                )
+            """), {"org": str(organization_id)})
+            resolved = connection.scalar(text("""
+                SELECT geo.resolve_active_device_vehicle(:device, :org)
+            """), {"device": device_id, "org": organization_id})
+            assert resolved is None
+    finally:
+        engine.dispose()
