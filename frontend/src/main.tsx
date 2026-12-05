@@ -9,12 +9,15 @@ import "./styles.css";
 
 const PACKAGED_ORIGIN = "https://appassets.androidplatform.net";
 const root = ReactDOM.createRoot(document.getElementById("root")!);
+let packagedRoute = "/";
 
 function renderRoute() {
-  const packagedRoute = window.location.origin === PACKAGED_ORIGIN && window.location.hash.startsWith("#/")
-    ? window.location.hash.slice(1)
-    : "";
-  const path = packagedRoute || window.location.pathname;
+  if (window.location.origin === PACKAGED_ORIGIN && window.location.hash.startsWith("#/")) {
+    packagedRoute = window.location.hash.slice(1);
+  }
+  const path = window.location.origin === PACKAGED_ORIGIN
+    ? packagedRoute
+    : window.location.pathname;
   const Root = path === "/map/internal"
     ? InternalGeoMap
     : path === "/map"
@@ -29,5 +32,7 @@ function renderRoute() {
 
 renderRoute();
 if (window.location.origin === PACKAGED_ORIGIN) {
-  window.addEventListener("hashchange", renderRoute);
+  window.addEventListener("hashchange", () => {
+    if (window.location.hash.startsWith("#/")) renderRoute();
+  });
 }
