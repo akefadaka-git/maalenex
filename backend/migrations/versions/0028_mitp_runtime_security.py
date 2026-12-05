@@ -69,8 +69,8 @@ GRANT SELECT, INSERT ON geo.data_sources TO maalenex_geo_tenant_manager
 """)
 
     # The device-ingest role is deliberately narrower than staff management:
-    # it can update sequence/heartbeat fields, read one tenant's assignments
-    # and rate-limit window, and append positions. It cannot delete or publish.
+    # it can update sequence/heartbeat fields, resolve one active approved
+    # vehicle through a narrow definer function, rate-limit, and append positions.
     op.execute("""
 GRANT USAGE ON SCHEMA geo TO maalenex_geo_telemetry_ingester
 """)
@@ -128,17 +128,22 @@ BEGIN
     SELECT a.vehicle_id
     INTO resolved_vehicle_id
     FROM geo.device_vehicle_assignments AS a
+    JOIN geo.devices AS d
+      ON d.id = a.device_id
+     AND d.organization_id = a.organization_id
     JOIN public.vehicles AS v
       ON v.id = a.vehicle_id
      AND v.organization_id = a.organization_id
-    WHERE a.organization_id = p_organization_id
+    WHERE p_organization_id = geo.current_organization_id()
+      AND a.organization_id = p_organization_id
       AND a.device_id = p_device_id
       AND a.unassigned_at IS NULL
+      AND d.status = 'active'
       AND v.status = 'active'
       AND v.review_status = 'approved'
     ORDER BY a.assigned_at DESC
     LIMIT 1
-    FOR SHARE OF a, v;
+    FOR SHARE OF a, d, v;
 
     RETURN resolved_vehicle_id;
 END;
