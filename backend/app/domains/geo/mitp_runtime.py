@@ -48,7 +48,7 @@ class TelemetryPayload(BaseModel):
     @classmethod
     def require_json_number(cls, value):
         if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise ValueError("telemetry numeric fields must be JSON numbers")
+            raise TypeError("telemetry numeric fields must be JSON numbers")
         return float(value)
 
     @field_validator("recorded_at")
