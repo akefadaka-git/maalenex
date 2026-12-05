@@ -190,20 +190,16 @@ def ingest_telemetry(
     if payload.sequence <= device["last_sequence"]:
         raise TelemetryRejected("sequence_replayed_or_out_of_order")
 
-    assignment = db.execute(text("""
-        SELECT vehicle_id
-        FROM geo.device_vehicle_assignments
-        WHERE organization_id = :organization_id
-          AND device_id = :device_id
-          AND unassigned_at IS NULL
-        ORDER BY assigned_at DESC
-        LIMIT 1
+    vehicle_id = db.execute(text("""
+        SELECT geo.resolve_active_device_vehicle(
+            :device_id, :organization_id
+        )
     """), {
-        "organization_id": organization_id,
         "device_id": device_id,
-    }).mappings().first()
-    if assignment is None:
-        raise TelemetryRejected("device_not_assigned")
+        "organization_id": organization_id,
+    }).scalar_one_or_none()
+    if vehicle_id is None:
+        raise TelemetryRejected("device_not_assigned_or_vehicle_inactive")
 
     recent_count = db.execute(text("""
         SELECT count(*)
@@ -270,7 +266,7 @@ def ingest_telemetry(
             "id": position_id,
             "organization_id": organization_id,
             "device_id": device_id,
-            "vehicle_id": assignment["vehicle_id"],
+            "vehicle_id": vehicle_id,
             "source_id": source_id,
             "sequence": payload.sequence,
             "recorded_at": recorded_at,
@@ -307,7 +303,7 @@ def ingest_telemetry(
     return {
         "id": position_id,
         "device_id": device_id,
-        "vehicle_id": assignment["vehicle_id"],
+        "vehicle_id": vehicle_id,
         "sequence": payload.sequence,
         "recorded_at": recorded_at,
         "received_at": inserted["received_at"],
