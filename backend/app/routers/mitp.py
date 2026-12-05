@@ -117,9 +117,10 @@ def _audit(
     )
 
 
-def _require_encryption_key() -> str:
+def _require_encryption_key(db: Session) -> str:
     configured = settings.mitp_device_encryption_key
     if configured is None or not configured.get_secret_value():
+        db.rollback()
         raise HTTPException(
             status_code=503,
             detail="MITP_DEVICE_ENCRYPTION_KEY must be configured before device credentials can be issued.",
@@ -128,6 +129,7 @@ def _require_encryption_key() -> str:
     try:
         encrypt_credential("validation-only-device-credential-000000", key)
     except ValueError:
+        db.rollback()
         raise HTTPException(status_code=503, detail="MITP_DEVICE_ENCRYPTION_KEY is invalid.")
     return key
 
@@ -185,8 +187,8 @@ def register_device(
     response.headers["Cache-Control"] = "no-store, private"
     response.headers["Pragma"] = "no-cache"
     response.headers["Vary"] = "Cookie"
-    encryption_key = _require_encryption_key()
     _authorize(db, context, organization_id, "platform.tracking.manage")
+    encryption_key = _require_encryption_key(db)
 
     source_id = db.execute(text("""
         INSERT INTO geo.data_sources (
@@ -419,8 +421,8 @@ def rotate_device_credential(
     response.headers["Cache-Control"] = "no-store, private"
     response.headers["Pragma"] = "no-cache"
     response.headers["Vary"] = "Cookie"
-    encryption_key = _require_encryption_key()
     _authorize(db, context, organization_id, "platform.tracking.manage")
+    encryption_key = _require_encryption_key(db)
     device = db.execute(text("""
         SELECT id, status, credential_version
         FROM geo.devices
