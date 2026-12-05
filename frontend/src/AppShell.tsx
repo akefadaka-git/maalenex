@@ -1,4 +1,4 @@
-import { apiFetch, apiUrl } from "./api";
+import { apiFetch } from "./api";
 import { useEffect, useState, type ReactNode } from "react";
 
 export type Language = "am" | "en";
