@@ -55,7 +55,7 @@ TO maalenex_geo_device_reader
     # Device management may create the fixed, non-publishable internal
     # operational source, but cannot edit or approve arbitrary provenance.
     op.execute("""
-GRANT INSERT ON geo.data_sources TO maalenex_geo_tenant_manager
+GRANT SELECT, INSERT ON geo.data_sources TO maalenex_geo_tenant_manager
 """)
 
     # The device-ingest role is deliberately narrower than staff management:
@@ -160,7 +160,7 @@ FROM maalenex_geo_device_reader
     op.execute("""
 REVOKE USAGE ON SCHEMA geo, geo_audit FROM maalenex_geo_device_reader
 """)
-    op.execute("REVOKE INSERT ON geo.data_sources FROM maalenex_geo_tenant_manager")
+    op.execute("REVOKE SELECT, INSERT ON geo.data_sources FROM maalenex_geo_tenant_manager")
     op.execute("REVOKE USAGE ON SCHEMA geo FROM maalenex_geo_telemetry_ingester")
     op.execute("DROP ROLE IF EXISTS maalenex_geo_telemetry_ingester")
     op.execute("DROP ROLE IF EXISTS maalenex_geo_device_reader")
