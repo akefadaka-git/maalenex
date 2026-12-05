@@ -217,7 +217,7 @@ FROM CURRENT_USER
 REVOKE EXECUTE ON FUNCTION geo.resolve_active_device_vehicle(uuid, uuid)
 FROM maalenex_geo_telemetry_ingester
 """)
-        op.execute("DROP FUNCTION IF EXISTS geo.resolve_active_device_vehicle(uuid, uuid)")
+    op.execute("DROP FUNCTION IF EXISTS geo.resolve_active_device_vehicle(uuid, uuid)")
     op.execute("DROP FUNCTION IF EXISTS geo.resolve_device_tenant(text)")
     op.execute("DROP POLICY IF EXISTS p_vehicle_positions_telemetry_synthetic_only ON geo.vehicle_positions")
     op.execute("DROP INDEX IF EXISTS geo.uq_geo_mitp_runtime_source")
