@@ -133,6 +133,7 @@ jobs:
           tests/test_passenger_identity.py
           tests/test_passenger_notifications.py
           tests/test_notification_outbox.py
+          tests/test_passenger_cors.py
       - name: Apply schema through canonical PostGIS baseline
         run: python -m alembic -c alembic.ini upgrade 0020_canonical_postgis_schema
       - name: Diagnose canonical base schema and Alembic connection
