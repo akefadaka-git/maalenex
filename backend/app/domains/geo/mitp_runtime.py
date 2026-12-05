@@ -32,14 +32,14 @@ class TelemetryRejected(Exception):
 class TelemetryPayload(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
-    sequence: int = Field(ge=1, le=2_147_483_647)
+    sequence: int = Field(strict=True, ge=1, le=2_147_483_647)
     recorded_at: datetime
-    latitude: float = Field(ge=-90, le=90)
-    longitude: float = Field(ge=-180, le=180)
-    speed_kph: float = Field(ge=0, le=180)
-    heading_degrees: float = Field(ge=0, lt=360)
-    accuracy_meters: float = Field(gt=0, le=500)
-    synthetic: bool
+    latitude: float = Field(strict=True, ge=-90, le=90)
+    longitude: float = Field(strict=True, ge=-180, le=180)
+    speed_kph: float = Field(strict=True, ge=0, le=180)
+    heading_degrees: float = Field(strict=True, ge=0, lt=360)
+    accuracy_meters: float = Field(strict=True, gt=0, le=500)
+    synthetic: bool = Field(strict=True)
 
     @field_validator("recorded_at")
     @classmethod
