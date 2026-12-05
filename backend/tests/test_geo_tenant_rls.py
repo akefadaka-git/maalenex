@@ -404,6 +404,19 @@ def test_telemetry_ingester_is_tenant_scoped_and_has_append_only_column_limited_
             assert connection.scalar(text("""
                 SELECT count(id) FROM geo.devices WHERE id = :other_device
             """), {"other_device": fixtures[1][2]}) == 0
+        with pytest.raises(DBAPIError):
+            with engine.begin() as connection:
+                connection.execute(text("SET LOCAL ROLE maalenex_geo_telemetry_ingester"))
+                connection.execute(text("""
+                    SELECT pg_catalog.set_config(
+                        'app.current_organization_id', :org, true
+                    )
+                """), {"org": str(org_a)})
+                connection.execute(text("""
+                    UPDATE geo.devices SET status = 'suspended'
+                    WHERE id = :device
+                """), {"device": fixtures[0][2]})
+
         for statement, parameters in (
             ("SELECT geom FROM geo.vehicle_positions", {}),
             ("""
