@@ -49,7 +49,7 @@ def _published_location(connection, source_id, name, *, expiry, status="publishe
             revoked_at, expires_at
         ) VALUES (
             'location', :entity, :source, :status, now() - interval '2 days',
-            CASE WHEN :status = 'revoked' THEN now() ELSE NULL END,
+            CASE WHEN :revoked THEN now() ELSE NULL END,
             CASE WHEN :expiry = 'expired' THEN now() - interval '1 day'
                  ELSE now() + interval '1 day' END
         )
@@ -57,6 +57,7 @@ def _published_location(connection, source_id, name, *, expiry, status="publishe
         "entity": location_id,
         "source": source_id,
         "status": status,
+        "revoked": status == "revoked",
         "expiry": expiry,
     })
     return location_id
