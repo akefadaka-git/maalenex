@@ -1,4 +1,4 @@
-import { apiFetch } from "../../api";
+import { apiFetch, appHref } from "../../api";
 import { useEffect, useRef, useState } from "react";
 import maplibregl, { type Map as MapLibreMap } from "maplibre-gl";
 import type { FeatureCollection, Point } from "geojson";
@@ -237,8 +237,8 @@ export default function InternalGeoMap() {
   return (
     <main className="public-map-page">
       <header className="public-map-header">
-        <a href="/" className="public-map-brand">MAALENEX</a>
-        <a href="/map" className="public-map-home">Public geography map</a>
+        <a href={appHref("/")} className="public-map-brand">MAALENEX</a>
+        <a href={appHref("/map")} className="public-map-home">Public geography map</a>
       </header>
       <section className="public-map-intro" aria-labelledby="internal-map-title">
         <p className="public-map-eyebrow">RESTRICTED OPERATIONS</p>
