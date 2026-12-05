@@ -1,4 +1,4 @@
-import { apiFetch } from "./api";
+import { apiFetch, appHref } from "./api";
 import { useCallback, useEffect, useState } from "react";
 import AppShell, { type Language } from "./AppShell";
 
@@ -105,7 +105,7 @@ export default function NotificationsPage() {
         <p className="subtitle">{t.subtitle}</p>
         {error && <p className="error" role="alert">{error}</p>}
         {loading ? <p role="status">{t.loading}</p> : !authenticated ? (
-          <div className="account-card"><p>{t.signIn}</p><a className="search-button link-button" href="/account">Sign in</a></div>
+          <div className="account-card"><p>{t.signIn}</p><a className="search-button link-button" href={appHref("/account")}>Sign in</a></div>
         ) : (
           <>
             <section className="account-card" aria-label={t.preferences}>
