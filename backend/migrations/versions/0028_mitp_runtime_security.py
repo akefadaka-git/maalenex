@@ -136,6 +136,9 @@ $resolve_device$
 REVOKE ALL ON FUNCTION geo.resolve_device_tenant(text) FROM PUBLIC
 """)
     op.execute("""
+GRANT USAGE ON SCHEMA geo TO CURRENT_USER
+""")
+    op.execute("""
 GRANT EXECUTE ON FUNCTION geo.resolve_device_tenant(text) TO CURRENT_USER
 """)
 
@@ -158,6 +161,7 @@ REVOKE maalenex_geo_internal_reader, maalenex_geo_device_reader,
 FROM CURRENT_USER
 """)
     op.execute("REVOKE EXECUTE ON FUNCTION geo.resolve_device_tenant(text) FROM CURRENT_USER")
+    op.execute("REVOKE USAGE ON SCHEMA geo FROM CURRENT_USER")
     op.execute("DROP FUNCTION IF EXISTS geo.resolve_device_tenant(text)")
     op.execute("DROP INDEX IF EXISTS geo.uq_geo_mitp_runtime_source")
     op.execute("""
