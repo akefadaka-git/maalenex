@@ -6,18 +6,20 @@ import NotificationsPage from "./NotificationsPage";
 import PublicGeoMap from "./features/maps/PublicGeoMap";
 import InternalGeoMap from "./features/maps/InternalGeoMap";
 import "./styles.css";
+import { resolveAppRoute } from "./api";
 
 const PACKAGED_ORIGIN = "https://appassets.androidplatform.net";
 const root = ReactDOM.createRoot(document.getElementById("root")!);
 let packagedRoute = "/";
 
 function renderRoute() {
-  if (window.location.origin === PACKAGED_ORIGIN && window.location.hash.startsWith("#/")) {
-    packagedRoute = window.location.hash.slice(1);
-  }
-  const path = window.location.origin === PACKAGED_ORIGIN
-    ? packagedRoute
-    : window.location.pathname;
+  packagedRoute = resolveAppRoute(
+    window.location.origin,
+    window.location.pathname,
+    window.location.hash,
+    packagedRoute,
+  );
+  const path = packagedRoute;
   const Root = path === "/map/internal"
     ? InternalGeoMap
     : path === "/map"
