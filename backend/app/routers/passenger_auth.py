@@ -46,11 +46,16 @@ def _identifier(value: str) -> str:
         raise HTTPException(status_code=422, detail="Use a valid email or international phone number.")
     return value
 
-def _cookies(request: Request, response: Response, issued) -> None:
+def _cookie_policy(request: Request) -> tuple[bool, str]:
     secure = settings.should_use_secure_cookies(request.url.scheme)
     origin = request.headers.get("origin")
     request_origin = str(request.base_url).rstrip("/")
     same_site = "none" if secure and origin and origin != request_origin else "lax"
+    return secure, same_site
+
+
+def _cookies(request: Request, response: Response, issued) -> None:
+    secure, same_site = _cookie_policy(request)
     response.set_cookie(SESSION_COOKIE, issued.session_token, max_age=43200, httponly=True, secure=secure, samesite=same_site, path="/")
     response.set_cookie(CSRF_COOKIE, issued.csrf_token, max_age=43200, httponly=False, secure=secure, samesite=same_site, path="/")
 
@@ -141,7 +146,8 @@ def logout(request: Request, response: Response, context: PassengerContext = Dep
         },
     )
     db.commit()
-    response.delete_cookie(SESSION_COOKIE, path="/", samesite="lax")
-    response.delete_cookie(CSRF_COOKIE, path="/", samesite="lax")
+    secure, same_site = _cookie_policy(request)
+    response.delete_cookie(SESSION_COOKIE, path="/", secure=secure, samesite=same_site)
+    response.delete_cookie(CSRF_COOKIE, path="/", secure=secure, samesite=same_site)
     response.status_code = status.HTTP_204_NO_CONTENT
     return response
