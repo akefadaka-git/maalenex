@@ -15,6 +15,7 @@ on:
     paths:
       - "backend/**"
       - "frontend/**"
+      - "android/**"
       - ".github/workflows/a3-exact-head-security-audit.yml"
   workflow_dispatch:
 
