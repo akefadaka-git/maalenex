@@ -505,3 +505,40 @@ def test_device_tenant_resolver_returns_only_device_and_organization_ids():
             assert resolved == (device_id, organization_id)
     finally:
         engine.dispose()
+
+
+def test_mitp_database_capabilities_are_nonlogin_noninherit_and_set_only():
+    engine = create_engine(settings.database_url)
+    expected = {
+        "maalenex_geo_device_reader",
+        "maalenex_geo_telemetry_ingester",
+    }
+    try:
+        with engine.connect() as connection:
+            roles = connection.execute(text("""
+                SELECT rolname, rolcanlogin, rolsuper, rolbypassrls
+                FROM pg_roles
+                WHERE rolname IN (
+                    'maalenex_geo_device_reader',
+                    'maalenex_geo_telemetry_ingester'
+                )
+            """)).mappings().all()
+            assert {row["rolname"] for row in roles} == expected
+            assert all(
+                not row["rolcanlogin"] and not row["rolsuper"] and not row["rolbypassrls"]
+                for row in roles
+            )
+            memberships = connection.execute(text("""
+                SELECT granted.rolname, membership.inherit_option, membership.set_option
+                FROM pg_auth_members AS membership
+                JOIN pg_roles AS granted ON granted.oid = membership.roleid
+                WHERE membership.member = (SELECT oid FROM pg_roles WHERE rolname = current_user)
+                  AND granted.rolname IN (
+                    'maalenex_geo_device_reader',
+                    'maalenex_geo_telemetry_ingester'
+                  )
+            """)).mappings().all()
+            assert {row["rolname"] for row in memberships} == expected
+            assert all(not row["inherit_option"] and row["set_option"] for row in memberships)
+    finally:
+        engine.dispose()
