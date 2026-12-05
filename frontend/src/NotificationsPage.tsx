@@ -1,3 +1,4 @@
+import { apiFetch, apiUrl } from "./api";
 import { useCallback, useEffect, useState } from "react";
 import AppShell, { type Language } from "./AppShell";
 
@@ -52,7 +53,7 @@ export default function NotificationsPage() {
   const t = copy[language];
 
   const refresh = useCallback(async () => {
-    const session = await fetch("/api/v1/passenger/auth/sessions/current", { credentials: "include" });
+    const session = await apiFetch("/api/v1/passenger/auth/sessions/current", { credentials: "include" });
     if (!session.ok) {
       setAuthenticated(false);
       setInbox({ items: [], unread_count: 0 });
@@ -60,8 +61,8 @@ export default function NotificationsPage() {
     }
     setAuthenticated(true);
     const [inboxResponse, preferencesResponse] = await Promise.all([
-      fetch("/api/v1/passenger/notifications", { credentials: "include" }),
-      fetch("/api/v1/passenger/notifications/preferences", { credentials: "include" }),
+      apiFetch("/api/v1/passenger/notifications", { credentials: "include" }),
+      apiFetch("/api/v1/passenger/notifications/preferences", { credentials: "include" }),
     ]);
     if (!inboxResponse.ok || !preferencesResponse.ok) throw new Error("inbox");
     setInbox(await inboxResponse.json() as Inbox);
@@ -78,7 +79,7 @@ export default function NotificationsPage() {
     setWorking(true);
     setError("");
     try {
-      const response = await fetch(path, {
+      const response = await apiFetch(path, {
         method,
         credentials: "include",
         headers: {
