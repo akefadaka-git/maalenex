@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import maplibregl, { type Map as MapLibreMap } from "maplibre-gl";
 import AppShell from "../../AppShell";
+import { appAssetUrl } from "../../api";
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./public-map.css";
 
-const STYLE_URL = "/maps/maalenex-public-style.json";
+const STYLE_URL = appAssetUrl("/maps/maalenex-public-style.json");
 
 export default function PublicGeoMap() {
   const containerRef = useRef<HTMLDivElement | null>(null);
