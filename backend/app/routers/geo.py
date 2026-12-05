@@ -92,3 +92,54 @@ def read_internal_vehicle_positions(
             for row in rows
         ],
     }
+
+
+public_router = APIRouter(prefix="/geo/public", tags=["public-geography"])
+
+
+@public_router.get("/attributions")
+def read_public_source_attributions(
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+) -> dict:
+    """Return license credits only for features currently visible in public geo views."""
+    try:
+        db.execute(text("SET LOCAL ROLE maalenex_geo_public_reader"))
+        rows = db.execute(text("""
+            SELECT provider, source_name, source_uri, source_version,
+                   license_identifier, license_name, license_uri,
+                   attribution_text, source_srid, collected_at,
+                   verified_at, license_reviewed_at, published_feature_count
+            FROM geo_public.source_attributions
+            ORDER BY provider, source_name, license_identifier
+        """)).mappings().all()
+        db.execute(text("RESET ROLE"))
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(
+            status_code=503,
+            detail="Public geography attribution metadata is unavailable.",
+        )
+
+    response.headers["Cache-Control"] = "public, max-age=60, stale-while-revalidate=300"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return {
+        "sources": [
+            {
+                "provider": row["provider"],
+                "source_name": row["source_name"],
+                "source_uri": row["source_uri"],
+                "source_version": row["source_version"],
+                "license_identifier": row["license_identifier"],
+                "license_name": row["license_name"],
+                "license_uri": row["license_uri"],
+                "attribution_text": row["attribution_text"],
+                "source_srid": row["source_srid"],
+                "collected_at": row["collected_at"],
+                "verified_at": row["verified_at"],
+                "license_reviewed_at": row["license_reviewed_at"],
+                "published_feature_count": row["published_feature_count"],
+            }
+            for row in rows
+        ],
+    }
