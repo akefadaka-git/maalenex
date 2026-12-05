@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import maplibregl, { type Map as MapLibreMap } from "maplibre-gl";
 import AppShell from "../../AppShell";
-import { apiFetch, appAssetUrl } from "../../api";
+import { apiFetch } from "../../api";
+import { loadPublicMapStyle } from "./publicMapStyle";
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./public-map.css";
-
-const STYLE_URL = appAssetUrl("/maps/maalenex-public-style.json");
 
 type SourceAttribution = {
   provider: string;
@@ -78,29 +77,38 @@ export default function PublicGeoMap() {
   }
 
   useEffect(() => {
-    if (!containerRef.current) return;
+    const controller = new AbortController();
+    let map: MapLibreMap | null = null;
 
-    const map = new maplibregl.Map({
-      container: containerRef.current,
-      style: STYLE_URL,
-      center: [38, 9],
-      zoom: 5,
-      minZoom: 3,
-      maxZoom: 18,
-    });
-    mapRef.current = map;
-    map.addControl(new maplibregl.NavigationControl(), "top-right");
-    map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
+    loadPublicMapStyle(controller.signal).then((style) => {
+      if (controller.signal.aborted || !containerRef.current) return;
+      map = new maplibregl.Map({
+        container: containerRef.current,
+        style,
+        center: [38, 9],
+        zoom: 5,
+        minZoom: 3,
+        maxZoom: 18,
+      });
+      mapRef.current = map;
+      map.addControl(new maplibregl.NavigationControl(), "top-right");
+      map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
 
-    map.once("load", () => {
-      setStatus("Map renderer ready. Only approved, published geography is requested.");
-    });
-    map.on("error", () => {
-      setStatus("Public map data is unavailable. Check the Martin service and published geo_public views.");
+      map.once("load", () => {
+        setStatus("Map renderer ready. Only approved, published geography is requested.");
+      });
+      map.on("error", () => {
+        setStatus("Public map data is unavailable. Check the configured API origin, Martin service and published geo_public views.");
+      });
+    }).catch(() => {
+      if (!controller.signal.aborted) {
+        setStatus("Public map style or API origin is unavailable. Configure VITE_API_BASE_URL and check the Martin service.");
+      }
     });
 
     return () => {
-      map.remove();
+      controller.abort();
+      map?.remove();
       mapRef.current = null;
     };
   }, []);
