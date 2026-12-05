@@ -328,9 +328,23 @@ def test_device_reader_is_tenant_scoped_and_cannot_read_device_secrets_or_write(
                 SELECT id FROM geo_internal.vehicle_positions
             """)))
             assert position_ids == {fixtures[0][4]}
-            with pytest.raises(Exception):
+        with pytest.raises(DBAPIError):
+            with engine.begin() as connection:
+                connection.execute(text("SET LOCAL ROLE maalenex_geo_device_reader"))
+                connection.execute(text("""
+                    SELECT pg_catalog.set_config(
+                        'app.current_organization_id', :org, true
+                    )
+                """), {"org": str(org_a)})
                 connection.execute(text("SELECT credential_ciphertext FROM geo.devices"))
-            with pytest.raises(Exception):
+        with pytest.raises(DBAPIError):
+            with engine.begin() as connection:
+                connection.execute(text("SET LOCAL ROLE maalenex_geo_device_reader"))
+                connection.execute(text("""
+                    SELECT pg_catalog.set_config(
+                        'app.current_organization_id', :org, true
+                    )
+                """), {"org": str(org_a)})
                 connection.execute(text("""
                     UPDATE geo.devices SET status = 'suspended'
                     WHERE id = :device
@@ -390,17 +404,25 @@ def test_telemetry_ingester_is_tenant_scoped_and_has_append_only_column_limited_
             assert connection.scalar(text("""
                 SELECT count(id) FROM geo.devices WHERE id = :other_device
             """), {"other_device": fixtures[1][2]}) == 0
-            with pytest.raises(Exception):
-                connection.execute(text("SELECT geom FROM geo.vehicle_positions"))
-            with pytest.raises(Exception):
-                connection.execute(text("""
-                    UPDATE geo.vehicle_positions SET is_synthetic = false
-                    WHERE device_id = :device
-                """), {"device": fixtures[0][2]})
-            with pytest.raises(Exception):
-                connection.execute(text("""
-                    DELETE FROM geo.vehicle_positions WHERE device_id = :device
-                """), {"device": fixtures[0][2]})
+        for statement, parameters in (
+            ("SELECT geom FROM geo.vehicle_positions", {}),
+            ("""
+                UPDATE geo.vehicle_positions SET is_synthetic = false
+                WHERE device_id = :device
+            """, {"device": fixtures[0][2]}),
+            ("""
+                DELETE FROM geo.vehicle_positions WHERE device_id = :device
+            """, {"device": fixtures[0][2]}),
+        ):
+            with pytest.raises(DBAPIError):
+                with engine.begin() as connection:
+                    connection.execute(text("SET LOCAL ROLE maalenex_geo_telemetry_ingester"))
+                    connection.execute(text("""
+                        SELECT pg_catalog.set_config(
+                            'app.current_organization_id', :org, true
+                        )
+                    """), {"org": str(org_a)})
+                    connection.execute(text(statement), parameters)
 
         with pytest.raises(DBAPIError):
             with engine.begin() as connection:
