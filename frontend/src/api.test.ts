@@ -25,6 +25,19 @@ describe("passenger API origin resolution", () => {
       .toThrow(/API origin is not configured/);
   });
 
+
+  it("rejects insecure remote API origins", () => {
+    vi.stubEnv("VITE_API_BASE_URL", "http://api.example.invalid");
+    expect(() => apiUrl("/api/v1/passenger/auth/sessions"))
+      .toThrow(/must use HTTPS/);
+  });
+
+  it("rejects API base values that contain a path", () => {
+    vi.stubEnv("VITE_API_BASE_URL", "https://api.example.invalid/internal");
+    expect(() => apiUrl("/api/v1/passenger/auth/sessions"))
+      .toThrow(/origin only/);
+  });
+
   it("rejects API paths outside the versioned API namespace", () => {
     expect(() => apiUrl("https://attacker.example/collect")).toThrow(/rooted at \/api\/v1/);
   });
