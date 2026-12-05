@@ -36,11 +36,21 @@ ALTER ROLE maalenex_geo_telemetry_ingester
     # Staff device readers can inspect only the tenant selected by
     # app.current_organization_id. They cannot write or read legacy tables.
     op.execute("""
-GRANT USAGE ON SCHEMA geo, geo_audit TO maalenex_geo_device_reader
+GRANT USAGE ON SCHEMA geo, geo_audit, geo_internal TO maalenex_geo_device_reader
 """)
     op.execute("""
-GRANT SELECT ON
-    geo.devices, geo.device_vehicle_assignments, geo.vehicle_positions
+GRANT SELECT (
+    id, organization_id, device_identifier, status, credential_version,
+    last_sequence, last_seen_at, created_at
+) ON geo.devices TO maalenex_geo_device_reader
+""")
+    op.execute("""
+GRANT SELECT (
+    id, organization_id, device_id, vehicle_id, assigned_at, unassigned_at
+) ON geo.device_vehicle_assignments TO maalenex_geo_device_reader
+""")
+    op.execute("""
+GRANT SELECT ON geo.vehicle_positions, geo_internal.vehicle_positions
 TO maalenex_geo_device_reader
 """)
     op.execute("""
@@ -65,16 +75,31 @@ GRANT SELECT, INSERT ON geo.data_sources TO maalenex_geo_tenant_manager
 GRANT USAGE ON SCHEMA geo TO maalenex_geo_telemetry_ingester
 """)
     op.execute("""
-GRANT SELECT ON geo.devices, geo.device_vehicle_assignments, geo.data_sources
-TO maalenex_geo_telemetry_ingester
+GRANT SELECT (
+    id, organization_id, device_identifier, credential_ciphertext,
+    credential_version, status, last_sequence
+) ON geo.devices TO maalenex_geo_telemetry_ingester
+""")
+    op.execute("""
+GRANT SELECT (
+    organization_id, device_id, vehicle_id, assigned_at, unassigned_at
+) ON geo.device_vehicle_assignments TO maalenex_geo_telemetry_ingester
+""")
+    op.execute("""
+GRANT SELECT (
+    id, organization_id, provider, source_name, publication_eligible
+) ON geo.data_sources TO maalenex_geo_telemetry_ingester
 """)
     op.execute("""
 GRANT UPDATE (last_sequence, last_seen_at)
 ON geo.devices TO maalenex_geo_telemetry_ingester
 """)
     op.execute("""
-GRANT SELECT, INSERT ON geo.vehicle_positions
-TO maalenex_geo_telemetry_ingester
+GRANT SELECT (organization_id, device_id, received_at)
+ON geo.vehicle_positions TO maalenex_geo_telemetry_ingester
+""")
+    op.execute("""
+GRANT INSERT ON geo.vehicle_positions TO maalenex_geo_telemetry_ingester
 """)
     op.execute("""
 GRANT EXECUTE ON FUNCTION geo.current_organization_id()
@@ -136,21 +161,48 @@ FROM CURRENT_USER
     op.execute("DROP FUNCTION IF EXISTS geo.resolve_device_tenant(text)")
     op.execute("DROP INDEX IF EXISTS geo.uq_geo_mitp_runtime_source")
     op.execute("""
-REVOKE SELECT, INSERT ON geo.vehicle_positions FROM maalenex_geo_telemetry_ingester
+REVOKE INSERT ON geo.vehicle_positions FROM maalenex_geo_telemetry_ingester
+""")
+    op.execute("""
+REVOKE SELECT (organization_id, device_id, received_at)
+ON geo.vehicle_positions FROM maalenex_geo_telemetry_ingester
 """)
     op.execute("""
 REVOKE UPDATE (last_sequence, last_seen_at) ON geo.devices FROM maalenex_geo_telemetry_ingester
 """)
     op.execute("""
-REVOKE SELECT ON geo.devices, geo.device_vehicle_assignments, geo.data_sources
-FROM maalenex_geo_telemetry_ingester
+REVOKE SELECT (
+    id, organization_id, device_identifier, credential_ciphertext,
+    credential_version, status, last_sequence
+) ON geo.devices FROM maalenex_geo_telemetry_ingester
+""")
+    op.execute("""
+REVOKE SELECT (
+    organization_id, device_id, vehicle_id, assigned_at, unassigned_at
+) ON geo.device_vehicle_assignments FROM maalenex_geo_telemetry_ingester
+""")
+    op.execute("""
+REVOKE SELECT (
+    id, organization_id, provider, source_name, publication_eligible
+) ON geo.data_sources FROM maalenex_geo_telemetry_ingester
 """)
     op.execute("""
 REVOKE EXECUTE ON FUNCTION geo.current_organization_id()
 FROM maalenex_geo_telemetry_ingester, maalenex_geo_device_reader
 """)
     op.execute("""
-REVOKE SELECT ON geo.devices, geo.device_vehicle_assignments, geo.vehicle_positions
+REVOKE SELECT (
+    id, organization_id, device_identifier, status, credential_version,
+    last_sequence, last_seen_at, created_at
+) ON geo.devices FROM maalenex_geo_device_reader
+""")
+    op.execute("""
+REVOKE SELECT (
+    id, organization_id, device_id, vehicle_id, assigned_at, unassigned_at
+) ON geo.device_vehicle_assignments FROM maalenex_geo_device_reader
+""")
+    op.execute("""
+REVOKE SELECT ON geo.vehicle_positions, geo_internal.vehicle_positions
 FROM maalenex_geo_device_reader
 """)
     op.execute("""
@@ -158,7 +210,7 @@ REVOKE EXECUTE ON FUNCTION geo_audit.record_access_event(uuid, text, text)
 FROM maalenex_geo_device_reader
 """)
     op.execute("""
-REVOKE USAGE ON SCHEMA geo, geo_audit FROM maalenex_geo_device_reader
+REVOKE USAGE ON SCHEMA geo, geo_audit, geo_internal FROM maalenex_geo_device_reader
 """)
     op.execute("REVOKE SELECT, INSERT ON geo.data_sources FROM maalenex_geo_tenant_manager")
     op.execute("REVOKE USAGE ON SCHEMA geo FROM maalenex_geo_telemetry_ingester")
