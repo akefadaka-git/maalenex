@@ -6,9 +6,9 @@ from uuid import uuid4
 
 import pytest
 from cryptography.fernet import Fernet
+from pydantic import SecretStr
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
-from pydantic import SecretStr
 
 from app.core.config import settings
 from app.domains.geo.mitp_runtime import (
@@ -258,7 +258,7 @@ def test_ingestion_rejects_stale_timestamps_and_non_synthetic_fixes(monkeypatch)
     now = datetime.now(UTC).replace(microsecond=0)
     organization_id = None
     try:
-        organization_id, vehicle_id, device_id, source_id, device_identifier = _create_fixture(
+        organization_id, _, _, _, device_identifier = _create_fixture(
             engine, raw_credential, key
         )
         payload = _payload(now)
