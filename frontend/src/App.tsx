@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import AboutPage from "./AboutPage";
+import { AppFooter, AppHeader } from "./components/ui";
 import { apiUrl } from "./api";
 import type { Language } from "./types";
 type LocationOption = { id: string; name: string; type: string };
@@ -362,17 +363,15 @@ export default function App() {
   return (
     <main className="page" lang={language}>
       <a className="skip-link" href={showAbout ? "#about-title" : "#hero-title"}>{t.skip}</a>
-      <header className="topbar">
-        <a className="brand" href="/" aria-label="MaaleNex home">
-          <span className="brand-mark" aria-hidden="true">M</span> MAALENEX
-        </a>
-        <div className="top-actions">
+      <AppHeader
+        brand={<><span className="brand-mark" aria-hidden="true">M</span> MAALENEX</>}
+        actions={<div className="top-actions">
           <span className="environment">{t.status}</span>
           <button className="about-nav" type="button" aria-pressed={showAbout} onClick={() => setShowAbout((value) => !value)}>{t.about}</button>
           <button className="language" type="button" aria-label={t.language}
             onClick={() => setLanguage(language === "am" ? "en" : "am")}>{language === "am" ? "EN" : "አማ"}</button>
-        </div>
-      </header>
+        </div>}
+      />
 
       <section className="hero" aria-labelledby="hero-title" hidden={showAbout}>
         <p className="eyebrow">{t.eyebrow}</p>
@@ -491,7 +490,7 @@ export default function App() {
 
       {showAbout && <AboutPage language={language} onBack={() => setShowAbout(false)} />}
 
-      <footer><span>{t.footer}</span><span>© MaaleNex · 2026</span></footer>
+      <AppFooter><span>{t.footer}</span><span>© MaaleNex · 2026</span></AppFooter>
     </main>
   );
 }
