@@ -11,7 +11,7 @@ import java.net.URI
 internal object TrustedNavigationPolicy {
     private const val TRUSTED_HOST = "appassets.androidplatform.net"
     private const val TRUSTED_DOCUMENT_PATH = "/assets/www/index.html"
-    private val TRUSTED_ROUTE_FRAGMENTS = setOf("/", "/map", "/map/internal", "/account", "/notifications")
+    private val TRUSTED_ROUTE_FRAGMENTS = setOf("/", "/map", "/map/internal", "/account", "/notifications", "main-content")
 
     fun isTrustedDocumentUrl(rawUrl: String): Boolean {
         val uri = try {
