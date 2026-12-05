@@ -1,3 +1,4 @@
+import { apiFetch, apiUrl } from "./api";
 import { useEffect, useState, type FormEvent } from "react";
 import AppShell, { type Language } from "./AppShell";
 
@@ -54,7 +55,7 @@ export default function AccountPage() {
   const t = copy[language];
 
   async function loadSession(signal?: AbortSignal) {
-    const response = await fetch("/api/v1/passenger/auth/sessions/current", { credentials: "include", signal });
+    const response = await apiFetch("/api/v1/passenger/auth/sessions/current", { credentials: "include", signal });
     if (response.ok) {
       const session = await response.json() as PassengerSession;
       setPassenger(session);
@@ -80,7 +81,7 @@ export default function AccountPage() {
     setError("");
     try {
       const registering = mode === "register";
-      const response = await fetch(
+      const response = await apiFetch(
         registering ? "/api/v1/passenger/auth/register" : "/api/v1/passenger/auth/sessions",
         {
           method: "POST",
@@ -106,7 +107,7 @@ export default function AccountPage() {
     setWorking(true);
     setError("");
     try {
-      const response = await fetch("/api/v1/passenger/auth/profile", {
+      const response = await apiFetch("/api/v1/passenger/auth/profile", {
         method: "PATCH",
         credentials: "include",
         headers: { "Content-Type": "application/json", "X-CSRF-Token": passengerCsrf() },
@@ -125,7 +126,7 @@ export default function AccountPage() {
     setWorking(true);
     setError("");
     try {
-      const response = await fetch("/api/v1/passenger/auth/sessions/current", {
+      const response = await apiFetch("/api/v1/passenger/auth/sessions/current", {
         method: "DELETE",
         credentials: "include",
         headers: { "X-CSRF-Token": passengerCsrf() },
