@@ -40,6 +40,16 @@ describe("InternalGeoMap", () => {
     const organizationId = "a3300000-0000-4000-8000-000000000001";
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
+      if (url.includes("maalenex-public-style.json")) {
+        return {
+          ok: true,
+          json: async () => ({
+            version: 8,
+            sources: { roads: { type: "vector", url: "/martin/roads" } },
+            layers: [],
+          }),
+        } as Response;
+      }
       if (url.includes("/auth/sessions/current")) {
         return { ok: true, status: 200 } as Response;
       }
@@ -87,15 +97,27 @@ describe("InternalGeoMap", () => {
   });
 
   it("does not request positions without a staff session", async () => {
-    const fetchMock = vi.fn(async () => ({ ok: false, status: 401 }) as Response);
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes("maalenex-public-style.json")) {
+        return {
+          ok: true,
+          json: async () => ({
+            version: 8,
+            sources: { roads: { type: "vector", url: "/martin/roads" } },
+            layers: [],
+          }),
+        } as Response;
+      }
+      return { ok: false, status: 401 } as Response;
+    });
     vi.stubGlobal("fetch", fetchMock);
 
     render(<InternalGeoMap />);
     await screen.findByText("Staff sign-in is required.");
-    expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/v1/auth/sessions/current",
       expect.objectContaining({ credentials: "include" }),
     );
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes("/geo/internal/vehicles/positions"))).toBe(false);
   });
 });
