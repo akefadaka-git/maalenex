@@ -1,4 +1,5 @@
 """PostgreSQL integration tests for A3.5 tenant RLS."""
+# ruff: noqa: I001
 
 import os
 from uuid import uuid4
