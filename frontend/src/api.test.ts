@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { apiFetch, apiUrl } from "./api";
+import { apiFetch, apiUrl, appHref } from "./api";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -27,6 +27,17 @@ describe("passenger API origin resolution", () => {
 
   it("rejects API paths outside the versioned API namespace", () => {
     expect(() => apiUrl("https://attacker.example/collect")).toThrow(/rooted at \/api\/v1/);
+  });
+
+
+  it("keeps packaged Android navigation inside the trusted asset document", () => {
+    expect(apiHref("/account", "https://appassets.androidplatform.net"))
+      .toBe("/assets/www/index.html#/account");
+  });
+
+  it("rejects application routes outside the allowlist", () => {
+    expect(() => appHref("/admin", "https://appassets.androidplatform.net"))
+      .toThrow(/trusted route allowlist/);
   });
 
   it("includes credentials on API requests by default", async () => {
