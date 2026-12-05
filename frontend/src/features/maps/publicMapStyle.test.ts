@@ -25,8 +25,8 @@ describe("public map style origin resolution", () => {
 
     const style = await loadPublicMapStyle();
 
-    expect(style.sources.roads.url).toBe("https://api.example.invalid/martin/roads");
-    expect(style.sources.locations.url).toBe("https://api.example.invalid/martin/locations");
+    expect(style.sources.roads).toMatchObject({ url: "https://api.example.invalid/martin/roads" });
+    expect(style.sources.locations).toMatchObject({ url: "https://api.example.invalid/martin/locations" });
     expect(fetchMock).toHaveBeenCalledWith(
       "/maps/maalenex-public-style.json",
       expect.objectContaining({ credentials: "omit", cache: "no-store" }),
