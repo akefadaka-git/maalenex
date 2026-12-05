@@ -14,7 +14,7 @@ class GeoAuthorizationError(PermissionError):
 
 _DATABASE_ROLE_BY_PERMISSION = {
     "platform.geo.internal.read": "maalenex_geo_internal_reader",
-    "platform.tracking.read": "maalenex_geo_internal_reader",
+    "platform.tracking.read": "maalenex_geo_device_reader",
     "platform.tracking.manage": "maalenex_geo_tenant_manager",
     "platform.geo.manage": "maalenex_geo_catalog_manager",
     "platform.geo.publish": "maalenex_geo_catalog_manager",
