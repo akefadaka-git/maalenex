@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { apiFetch, apiUrl, appHref } from "./api";
+import { apiFetch, apiUrl, appHref, resolveAppRoute } from "./api";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -38,6 +38,26 @@ describe("passenger API origin resolution", () => {
   it("rejects application routes outside the allowlist", () => {
     expect(() => appHref("/admin", "https://appassets.androidplatform.net"))
       .toThrow(/trusted route allowlist/);
+  });
+
+
+  it("resolves only allowlisted packaged SPA route fragments", () => {
+    expect(resolveAppRoute("https://appassets.androidplatform.net", "/assets/www/index.html", "#/account"))
+      .toBe("/account");
+    expect(resolveAppRoute("https://appassets.androidplatform.net", "/assets/www/index.html", "#/map", "/account"))
+      .toBe("/map");
+  });
+
+  it("preserves the current packaged route for accessibility anchors and unknown fragments", () => {
+    expect(resolveAppRoute("https://appassets.androidplatform.net", "/assets/www/index.html", "#main-content", "/account"))
+      .toBe("/account");
+    expect(resolveAppRoute("https://appassets.androidplatform.net", "/assets/www/index.html", "#/admin", "/account"))
+      .toBe("/account");
+  });
+
+  it("uses the browser pathname outside the packaged Android origin", () => {
+    expect(resolveAppRoute("https://maalenex.example", "/account", "#/map"))
+      .toBe("/account");
   });
 
   it("includes credentials on API requests by default", async () => {
