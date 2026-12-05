@@ -1,4 +1,4 @@
-import { apiFetch, apiUrl } from "./api";
+import { apiFetch } from "./api";
 import { useCallback, useEffect, useState } from "react";
 import AppShell, { type Language } from "./AppShell";
 
