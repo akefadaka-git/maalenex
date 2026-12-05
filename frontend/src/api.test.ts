@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { appAssetUrl, apiFetch, apiUrl, appHref, resolveAppRoute } from "./api";
+import { appAssetUrl, apiFetch, apiServiceUrl, apiUrl, appHref, resolveAppRoute } from "./api";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -79,6 +79,25 @@ describe("passenger API origin resolution", () => {
       .toBe("/assets/www/maps/maalenex-public-style.json");
     expect(appAssetUrl("/maps/maalenex-public-style.json", "https://maalenex.example"))
       .toBe("/maps/maalenex-public-style.json");
+  });
+
+
+  it("resolves public Martin service paths through the configured HTTPS API origin", () => {
+    vi.stubEnv("VITE_API_BASE_URL", "https://api.example.invalid");
+    expect(apiServiceUrl("/martin/roads", "https://appassets.androidplatform.net"))
+      .toBe("https://api.example.invalid/martin/roads");
+  });
+
+  it("fails closed for packaged Martin requests when the API origin is missing", () => {
+    vi.stubEnv("VITE_API_BASE_URL", "");
+    expect(() => apiServiceUrl("/martin/roads", "https://appassets.androidplatform.net"))
+      .toThrow(/API origin is not configured/);
+  });
+
+  it("keeps web Martin requests same-origin when no API origin is configured", () => {
+    vi.stubEnv("VITE_API_BASE_URL", "");
+    expect(apiServiceUrl("/martin/roads", "https://maalenex.example"))
+      .toBe("/martin/roads");
   });
 
   it("includes credentials on API requests by default", async () => {
