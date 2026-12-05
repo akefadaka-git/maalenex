@@ -5,20 +5,20 @@ from app.core.config import settings
 from app.db import model_registry  # noqa: F401
 from app.routers.admin import router as admin_router
 from app.routers.auth import router as auth_router
-from app.routers.cargo import router as cargo_router
-from app.routers.cargo_dispatch import router as cargo_dispatch_router
-from app.routers.cargo_carrier_operations import router as cargo_carrier_operations_router
-from app.routers.cargo_evidence_lifecycle import router as cargo_evidence_lifecycle_router
 from app.routers.bookings import router as bookings_router
+from app.routers.cargo import router as cargo_router
+from app.routers.cargo_carrier_operations import router as cargo_carrier_operations_router
+from app.routers.cargo_dispatch import router as cargo_dispatch_router
+from app.routers.cargo_evidence_lifecycle import router as cargo_evidence_lifecycle_router
+from app.routers.geo import router as geo_router
 from app.routers.health import router as health_router
 from app.routers.identity import router as identity_router
-from app.routers.platform import router as platform_router
-from app.routers.move import router as move_router
-from app.routers.geo import router as geo_router
 from app.routers.mitp import router as mitp_router
-from app.routers.passenger_catalog import router as passenger_catalog_router
+from app.routers.move import router as move_router
 from app.routers.passenger_auth import router as passenger_auth_router
+from app.routers.passenger_catalog import router as passenger_catalog_router
 from app.routers.passenger_notifications import router as passenger_notifications_router
+from app.routers.platform import router as platform_router
 
 app = FastAPI(
     title=settings.app_name,
