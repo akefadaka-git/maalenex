@@ -1,4 +1,5 @@
 """PostgreSQL integration tests for A3.5 tenant RLS."""
+
 import os
 from uuid import uuid4
 
@@ -119,7 +120,7 @@ def test_internal_reader_cannot_read_sensitive_device_or_quarantine_tables():
         ):
             with engine.begin() as connection:
                 connection.execute(text("SET LOCAL ROLE maalenex_geo_internal_reader"))
-                with pytest.raises(Exception):
+                with pytest.raises(DBAPIError):
                     connection.execute(text(f"SELECT * FROM {relation} LIMIT 1"))
     finally:
         engine.dispose()
@@ -146,25 +147,24 @@ def test_tenant_manager_cannot_read_or_write_another_organizations_devices():
             assert visible == {fixtures[0][2]}
             assert fixtures[1][2] not in visible
 
-        with pytest.raises(DBAPIError):
-            with engine.begin() as connection:
-                connection.execute(text("SET LOCAL ROLE maalenex_geo_tenant_manager"))
-                connection.execute(text("""
-                    SELECT pg_catalog.set_config(
-                        'app.current_organization_id', :org, true
-                    )
-                """), {"org": str(org_a)})
-                connection.execute(text("""
-                    INSERT INTO geo.devices (
-                        id, organization_id, device_identifier, credential_ciphertext,
-                        credential_version, status, last_sequence
-                    ) VALUES (
-                        :device, :org_b, :identifier, 'synthetic-ciphertext',
-                        1, 'active', 0
-                    )
-                """), {
-                    "device": uuid4(), "org_b": org_b, "identifier": str(uuid4()),
-                })
+        with pytest.raises(DBAPIError), engine.begin() as connection:
+            connection.execute(text("SET LOCAL ROLE maalenex_geo_tenant_manager"))
+            connection.execute(text("""
+                SELECT pg_catalog.set_config(
+                    'app.current_organization_id', :org, true
+                )
+            """), {"org": str(org_a)})
+            connection.execute(text("""
+                INSERT INTO geo.devices (
+                    id, organization_id, device_identifier, credential_ciphertext,
+                    credential_version, status, last_sequence
+                ) VALUES (
+                    :device, :org_b, :identifier, 'synthetic-ciphertext',
+                    1, 'active', 0
+                )
+            """), {
+                "device": uuid4(), "org_b": org_b, "identifier": str(uuid4()),
+            })
     finally:
         engine.dispose()
 
@@ -180,25 +180,24 @@ def test_catalog_manager_cannot_bind_tenant_location_to_other_tenant_source():
                 _insert_tenant_fixture(connection, *values)
                 fixtures.append(values)
 
-        with pytest.raises(DBAPIError):
-            with engine.begin() as connection:
-                connection.execute(text("SET LOCAL ROLE maalenex_geo_catalog_manager"))
-                connection.execute(text("""
-                    SELECT pg_catalog.set_config(
-                        'app.current_organization_id', :org, true
-                    )
-                """), {"org": str(org_a)})
-                connection.execute(text("""
-                    INSERT INTO geo.locations (
-                        id, organization_id, name, location_type, status,
-                        source_id, publication_eligible
-                    ) VALUES (
-                        :location, :org_a, 'Cross-tenant source test',
-                        'boarding_point', 'draft', :source_b, false
-                    )
-                """), {
-                    "location": uuid4(), "org_a": org_a, "source_b": fixtures[1][3],
-                })
+        with pytest.raises(DBAPIError), engine.begin() as connection:
+            connection.execute(text("SET LOCAL ROLE maalenex_geo_catalog_manager"))
+            connection.execute(text("""
+                SELECT pg_catalog.set_config(
+                    'app.current_organization_id', :org, true
+                )
+            """), {"org": str(org_a)})
+            connection.execute(text("""
+                INSERT INTO geo.locations (
+                    id, organization_id, name, location_type, status,
+                    source_id, publication_eligible
+                ) VALUES (
+                    :location, :org_a, 'Cross-tenant source test',
+                    'boarding_point', 'draft', :source_b, false
+                )
+            """), {
+                "location": uuid4(), "org_a": org_a, "source_b": fixtures[1][3],
+            })
     finally:
         engine.dispose()
 
@@ -247,14 +246,13 @@ def test_geo_audit_events_are_tenant_scoped_and_append_only():
 
         with engine.begin() as connection:
             connection.execute(text("SET LOCAL ROLE maalenex_geo_internal_reader"))
-            with pytest.raises(Exception):
+            with pytest.raises(DBAPIError):
                 connection.execute(text("SELECT * FROM geo_audit.events"))
 
-        with pytest.raises(DBAPIError):
-            with engine.begin() as connection:
-                connection.execute(text("""
-                    UPDATE geo_audit.events SET action = 'manage' WHERE id = :event_id
-                """), {"event_id": event_id})
+        with pytest.raises(DBAPIError), engine.begin() as connection:
+            connection.execute(text("""
+                UPDATE geo_audit.events SET action = 'manage' WHERE id = :event_id
+            """), {"event_id": event_id})
     finally:
         engine.dispose()
 
@@ -328,27 +326,25 @@ def test_device_reader_is_tenant_scoped_and_cannot_read_device_secrets_or_write(
                 SELECT id FROM geo_internal.vehicle_positions
             """)))
             assert position_ids == {fixtures[0][4]}
-        with pytest.raises(DBAPIError):
-            with engine.begin() as connection:
-                connection.execute(text("SET LOCAL ROLE maalenex_geo_device_reader"))
-                connection.execute(text("""
-                    SELECT pg_catalog.set_config(
-                        'app.current_organization_id', :org, true
-                    )
-                """), {"org": str(org_a)})
-                connection.execute(text("SELECT credential_ciphertext FROM geo.devices"))
-        with pytest.raises(DBAPIError):
-            with engine.begin() as connection:
-                connection.execute(text("SET LOCAL ROLE maalenex_geo_device_reader"))
-                connection.execute(text("""
-                    SELECT pg_catalog.set_config(
-                        'app.current_organization_id', :org, true
-                    )
-                """), {"org": str(org_a)})
-                connection.execute(text("""
-                    UPDATE geo.devices SET status = 'suspended'
-                    WHERE id = :device
-                """), {"device": fixtures[0][2]})
+        with pytest.raises(DBAPIError), engine.begin() as connection:
+            connection.execute(text("SET LOCAL ROLE maalenex_geo_device_reader"))
+            connection.execute(text("""
+                SELECT pg_catalog.set_config(
+                    'app.current_organization_id', :org, true
+                )
+            """), {"org": str(org_a)})
+            connection.execute(text("SELECT credential_ciphertext FROM geo.devices"))
+        with pytest.raises(DBAPIError), engine.begin() as connection:
+            connection.execute(text("SET LOCAL ROLE maalenex_geo_device_reader"))
+            connection.execute(text("""
+                SELECT pg_catalog.set_config(
+                    'app.current_organization_id', :org, true
+                )
+            """), {"org": str(org_a)})
+            connection.execute(text("""
+                UPDATE geo.devices SET status = 'suspended'
+                WHERE id = :device
+            """), {"device": fixtures[0][2]})
     finally:
         engine.dispose()
 
@@ -403,28 +399,26 @@ def test_telemetry_ingester_is_tenant_scoped_and_has_append_only_column_limited_
             assert connection.scalar(text("""
                 SELECT count(id) FROM geo.devices WHERE id = :other_device
             """), {"other_device": fixtures[1][2]}) == 0
-        with pytest.raises(DBAPIError):
-            with engine.begin() as connection:
-                connection.execute(text("SET LOCAL ROLE maalenex_geo_telemetry_ingester"))
-                connection.execute(text("""
-                    SELECT pg_catalog.set_config(
-                        'app.current_organization_id', :org, true
-                    )
-                """), {"org": str(org_a)})
-                connection.execute(text("SELECT vehicle_id FROM geo.device_vehicle_assignments"))
+        with pytest.raises(DBAPIError), engine.begin() as connection:
+            connection.execute(text("SET LOCAL ROLE maalenex_geo_telemetry_ingester"))
+            connection.execute(text("""
+                SELECT pg_catalog.set_config(
+                    'app.current_organization_id', :org, true
+                )
+            """), {"org": str(org_a)})
+            connection.execute(text("SELECT vehicle_id FROM geo.device_vehicle_assignments"))
 
-        with pytest.raises(DBAPIError):
-            with engine.begin() as connection:
-                connection.execute(text("SET LOCAL ROLE maalenex_geo_telemetry_ingester"))
-                connection.execute(text("""
-                    SELECT pg_catalog.set_config(
-                        'app.current_organization_id', :org, true
-                    )
-                """), {"org": str(org_a)})
-                connection.execute(text("""
-                    UPDATE geo.devices SET status = 'suspended'
-                    WHERE id = :device
-                """), {"device": fixtures[0][2]})
+        with pytest.raises(DBAPIError), engine.begin() as connection:
+            connection.execute(text("SET LOCAL ROLE maalenex_geo_telemetry_ingester"))
+            connection.execute(text("""
+                SELECT pg_catalog.set_config(
+                    'app.current_organization_id', :org, true
+                )
+            """), {"org": str(org_a)})
+            connection.execute(text("""
+                UPDATE geo.devices SET status = 'suspended'
+                WHERE id = :device
+            """), {"device": fixtures[0][2]})
 
         for statement, parameters in (
             ("SELECT geom FROM geo.vehicle_positions", {}),
@@ -436,61 +430,58 @@ def test_telemetry_ingester_is_tenant_scoped_and_has_append_only_column_limited_
                 DELETE FROM geo.vehicle_positions WHERE device_id = :device
             """, {"device": fixtures[0][2]}),
         ):
-            with pytest.raises(DBAPIError):
-                with engine.begin() as connection:
-                    connection.execute(text("SET LOCAL ROLE maalenex_geo_telemetry_ingester"))
-                    connection.execute(text("""
-                        SELECT pg_catalog.set_config(
-                            'app.current_organization_id', :org, true
-                        )
-                    """), {"org": str(org_a)})
-                    connection.execute(text(statement), parameters)
-
-        with pytest.raises(DBAPIError):
-            with engine.begin() as connection:
+            with pytest.raises(DBAPIError), engine.begin() as connection:
                 connection.execute(text("SET LOCAL ROLE maalenex_geo_telemetry_ingester"))
                 connection.execute(text("""
                     SELECT pg_catalog.set_config(
                         'app.current_organization_id', :org, true
                     )
                 """), {"org": str(org_a)})
-                connection.execute(text("""
-                    INSERT INTO geo.vehicle_positions (
-                        id, organization_id, device_id, vehicle_id, source_id, sequence,
-                        recorded_at, received_at, geom, speed_kph, heading_degrees,
-                        accuracy_meters, is_synthetic
-                    ) VALUES (
-                        :position, :org_b, :device_b, :vehicle_b, :source_b, 2,
-                        now(), now(), ST_SetSRID(ST_MakePoint(37.2, 6.2), 4326),
-                        12, 90, 5, true
-                    )
-                """), {
-                    "position": uuid4(), "org_b": org_b, "device_b": fixtures[1][2],
-                    "vehicle_b": fixtures[1][1], "source_b": fixtures[1][3],
-                })
+                connection.execute(text(statement), parameters)
 
-        with pytest.raises(DBAPIError):
-            with engine.begin() as connection:
-                connection.execute(text("SET LOCAL ROLE maalenex_geo_telemetry_ingester"))
-                connection.execute(text("""
-                    SELECT pg_catalog.set_config(
-                        'app.current_organization_id', :org, true
-                    )
-                """), {"org": str(org_a)})
-                connection.execute(text("""
-                    INSERT INTO geo.vehicle_positions (
-                        id, organization_id, device_id, vehicle_id, source_id, sequence,
-                        recorded_at, received_at, geom, speed_kph, heading_degrees,
-                        accuracy_meters, is_synthetic
-                    ) VALUES (
-                        :position, :org, :device, :vehicle, :source, 99,
-                        now(), now(), ST_SetSRID(ST_MakePoint(37.3, 6.3), 4326),
-                        12, 90, 5, false
-                    )
-                """), {
-                    "position": uuid4(), "org": org_a, "device": fixtures[0][2],
-                    "vehicle": fixtures[0][1], "source": fixtures[0][3],
-                })
+        with pytest.raises(DBAPIError), engine.begin() as connection:
+            connection.execute(text("SET LOCAL ROLE maalenex_geo_telemetry_ingester"))
+            connection.execute(text("""
+                SELECT pg_catalog.set_config(
+                    'app.current_organization_id', :org, true
+                )
+            """), {"org": str(org_a)})
+            connection.execute(text("""
+                INSERT INTO geo.vehicle_positions (
+                    id, organization_id, device_id, vehicle_id, source_id, sequence,
+                    recorded_at, received_at, geom, speed_kph, heading_degrees,
+                    accuracy_meters, is_synthetic
+                ) VALUES (
+                    :position, :org_b, :device_b, :vehicle_b, :source_b, 2,
+                    now(), now(), ST_SetSRID(ST_MakePoint(37.2, 6.2), 4326),
+                    12, 90, 5, true
+                )
+            """), {
+                "position": uuid4(), "org_b": org_b, "device_b": fixtures[1][2],
+                "vehicle_b": fixtures[1][1], "source_b": fixtures[1][3],
+            })
+
+        with pytest.raises(DBAPIError), engine.begin() as connection:
+            connection.execute(text("SET LOCAL ROLE maalenex_geo_telemetry_ingester"))
+            connection.execute(text("""
+                SELECT pg_catalog.set_config(
+                    'app.current_organization_id', :org, true
+                )
+            """), {"org": str(org_a)})
+            connection.execute(text("""
+                INSERT INTO geo.vehicle_positions (
+                    id, organization_id, device_id, vehicle_id, source_id, sequence,
+                    recorded_at, received_at, geom, speed_kph, heading_degrees,
+                    accuracy_meters, is_synthetic
+                ) VALUES (
+                    :position, :org, :device, :vehicle, :source, 99,
+                    now(), now(), ST_SetSRID(ST_MakePoint(37.3, 6.3), 4326),
+                    12, 90, 5, false
+                )
+            """), {
+                "position": uuid4(), "org": org_a, "device": fixtures[0][2],
+                "vehicle": fixtures[0][1], "source": fixtures[0][3],
+            })
 
     finally:
         engine.dispose()
