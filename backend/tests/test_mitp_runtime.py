@@ -1,4 +1,5 @@
 """PostGIS integration tests for canonical MITP device ingestion."""
+
 import json
 import os
 from datetime import UTC, datetime, timedelta
