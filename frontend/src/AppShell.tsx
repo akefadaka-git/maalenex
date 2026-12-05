@@ -1,4 +1,4 @@
-import { apiFetch } from "./api";
+import { apiFetch, appHref } from "./api";
 import { useEffect, useState, type ReactNode } from "react";
 
 export type Language = "am" | "en";
@@ -69,15 +69,15 @@ export default function AppShell({
     <div className="page" lang={language}>
       <a className="skip-link" href="#main-content">{t.skip}</a>
       <header className="topbar">
-        <a className="brand" href="/" aria-label="MaaleNex home">
+        <a className="brand" href={appHref("/")} aria-label="MaaleNex home">
           <span className="brand-mark" aria-hidden="true">M</span>
           <span>{t.brand}</span>
         </a>
         <nav className="primary-nav" aria-label={t.nav}>
-          <a className={linkClass("journey")} href="/" aria-current={active === "journey" ? "page" : undefined}>{t.journey}</a>
-          <a className={linkClass("map")} href="/map" aria-current={active === "map" ? "page" : undefined}>{t.map}</a>
-          <a className={linkClass("account")} href="/account" aria-current={active === "account" ? "page" : undefined}>{isAuthenticated ? t.account : t.signIn}</a>
-          {isAuthenticated && <a className={linkClass("notifications")} href="/notifications" aria-current={active === "notifications" ? "page" : undefined}>{t.notifications}</a>}
+          <a className={linkClass("journey")} href={appHref("/")} aria-current={active === "journey" ? "page" : undefined}>{t.journey}</a>
+          <a className={linkClass("map")} href={appHref("/map")} aria-current={active === "map" ? "page" : undefined}>{t.map}</a>
+          <a className={linkClass("account")} href={appHref("/account")} aria-current={active === "account" ? "page" : undefined}>{isAuthenticated ? t.account : t.signIn}</a>
+          {isAuthenticated && <a className={linkClass("notifications")} href={appHref("/notifications")} aria-current={active === "notifications" ? "page" : undefined}>{t.notifications}</a>}
         </nav>
         <div className="top-actions">
           <span className="environment">{status ?? t.footer}</span>
