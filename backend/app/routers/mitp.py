@@ -603,6 +603,6 @@ def read_latest_vehicle_position(
         "accuracy_meters": float(row["accuracy_meters"]),
         "recorded_at": row["recorded_at"].isoformat(),
         "received_at": row["received_at"].isoformat(),
-        "source": "synthetic_gps_simulator" if row["is_synthetic"] else "installed_vehicle_gps",
+        "source": "synthetic_gps_simulator" if row["is_synthetic"] else "unverified_device_data",
         "synthetic": row["is_synthetic"],
     }
