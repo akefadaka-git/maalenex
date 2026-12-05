@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { apiFetch, apiUrl, appHref, resolveAppRoute } from "./api";
+import { appAssetUrl, apiFetch, apiUrl, appHref, resolveAppRoute } from "./api";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -58,6 +58,14 @@ describe("passenger API origin resolution", () => {
   it("uses the browser pathname outside the packaged Android origin", () => {
     expect(resolveAppRoute("https://maalenex.example", "/account", "#/map"))
       .toBe("/account");
+  });
+
+
+  it("resolves public map styles from the packaged WebView asset root", () => {
+    expect(appAssetUrl("/maps/maalenex-public-style.json", "https://appassets.androidplatform.net"))
+      .toBe("/assets/www/maps/maalenex-public-style.json");
+    expect(appAssetUrl("/maps/maalenex-public-style.json", "https://maalenex.example"))
+      .toBe("/maps/maalenex-public-style.json");
   });
 
   it("includes credentials on API requests by default", async () => {
