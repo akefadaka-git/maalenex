@@ -63,7 +63,7 @@ class TrustedNavigationPolicyTest {
     }
 
     @Test fun acceptsOnlyExplicitPackagedSpaRouteFragments() {
-        listOf("/", "/map", "/map/internal", "/account", "/notifications").forEach { route ->
+        listOf("/", "/map", "/map/internal", "/account", "/notifications", "main-content").forEach { route ->
             assertTrue(TrustedNavigationPolicy.isTrustedDocumentUrl(
                 "https://appassets.androidplatform.net/assets/www/index.html#$route"
             ))
