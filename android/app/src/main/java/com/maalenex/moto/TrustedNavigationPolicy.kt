@@ -5,12 +5,13 @@ import java.net.URI
 /**
  * Exact top-level document boundary for the packaged WebView application.
  *
- * This intentionally rejects query strings, fragments and percent-encoded paths:
- * the app is a packaged single-page application and does not need URL-based routing.
+ * This accepts only the packaged document and a small, explicit set of SPA route
+ * fragments. Query strings, external hosts, alternate paths and encoded paths fail closed.
  */
 internal object TrustedNavigationPolicy {
     private const val TRUSTED_HOST = "appassets.androidplatform.net"
     private const val TRUSTED_DOCUMENT_PATH = "/assets/www/index.html"
+    private val TRUSTED_ROUTE_FRAGMENTS = setOf("/", "/map", "/map/internal", "/account", "/notifications")
 
     fun isTrustedDocumentUrl(rawUrl: String): Boolean {
         val uri = try {
@@ -30,8 +31,11 @@ internal object TrustedNavigationPolicy {
             !authority.equals("$TRUSTED_HOST:443", ignoreCase = true)
         ) return false
 
-        // The packaged SPA does not use query- or fragment-based document routing.
-        if (uri.rawQuery != null || uri.rawFragment != null) return false
+        // The packaged SPA routes within the same trusted document using only
+        // these fixed fragments; no query parameters or arbitrary fragments pass.
+        if (uri.rawQuery != null) return false
+        val routeFragment = uri.rawFragment
+        if (routeFragment != null && routeFragment !in TRUSTED_ROUTE_FRAGMENTS) return false
 
         val path = uri.rawPath ?: return false
         if (path != TRUSTED_DOCUMENT_PATH) return false
