@@ -7,10 +7,19 @@ import PublicGeoMap from "./PublicGeoMap";
 const mocks = vi.hoisted(() => ({ flyTo: vi.fn(), getCurrentPosition: vi.fn() }));
 
 function stubAttributionFetch(sources: unknown[] = []) {
-  const fetchMock = vi.fn().mockResolvedValue({
-    ok: true,
-    json: async () => ({ sources }),
-  } as Response);
+  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    if (String(input).includes("maalenex-public-style.json")) {
+      return {
+        ok: true,
+        json: async () => ({
+          version: 8,
+          sources: { roads: { type: "vector", url: "/martin/roads" } },
+          layers: [],
+        }),
+      } as Response;
+    }
+    return { ok: true, json: async () => ({ sources }) } as Response;
+  });
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
 }
@@ -60,7 +69,7 @@ describe("PublicGeoMap location consent", () => {
     );
   });
 
-  it("uses the one-time location only to center the local map", () => {
+  it("uses the one-time location only to center the local map", async () => {
     stubAttributionFetch();
     mocks.getCurrentPosition.mockImplementation((success: (position: unknown) => void) => {
       success({ coords: { longitude: 36.798589, latitude: 5.767863 } });
@@ -70,6 +79,7 @@ describe("PublicGeoMap location consent", () => {
     });
 
     render(<PublicGeoMap />);
+    await screen.findByText(/Map renderer ready/);
     fireEvent.click(screen.getByRole("button", { name: "Use my location" }));
 
     expect(mocks.flyTo).toHaveBeenCalledWith({
