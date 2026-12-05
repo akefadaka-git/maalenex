@@ -375,9 +375,8 @@ def test_telemetry_ingester_is_tenant_scoped_and_has_append_only_column_limited_
             visible = set(connection.scalars(text("SELECT id FROM geo.devices")))
             assert visible == {fixtures[0][2]}
             assignment_vehicle = connection.scalar(text("""
-                SELECT vehicle_id FROM geo.device_vehicle_assignments
-                WHERE device_id = :device AND unassigned_at IS NULL
-            """), {"device": fixtures[0][2]})
+                SELECT geo.resolve_active_device_vehicle(:device, :org)
+            """), {"device": fixtures[0][2], "org": org_a})
             assert assignment_vehicle == fixtures[0][1]
             assert connection.execute(text("""
                 UPDATE geo.devices SET last_sequence = 2, last_seen_at = now()
@@ -404,6 +403,16 @@ def test_telemetry_ingester_is_tenant_scoped_and_has_append_only_column_limited_
             assert connection.scalar(text("""
                 SELECT count(id) FROM geo.devices WHERE id = :other_device
             """), {"other_device": fixtures[1][2]}) == 0
+        with pytest.raises(DBAPIError):
+            with engine.begin() as connection:
+                connection.execute(text("SET LOCAL ROLE maalenex_geo_telemetry_ingester"))
+                connection.execute(text("""
+                    SELECT pg_catalog.set_config(
+                        'app.current_organization_id', :org, true
+                    )
+                """), {"org": str(org_a)})
+                connection.execute(text("SELECT vehicle_id FROM geo.device_vehicle_assignments"))
+
         with pytest.raises(DBAPIError):
             with engine.begin() as connection:
                 connection.execute(text("SET LOCAL ROLE maalenex_geo_telemetry_ingester"))
