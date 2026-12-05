@@ -42,11 +42,13 @@ export function apiFetch(path: string, init: RequestInit = {}): Promise<Response
 }
 
 
-export function appHref(path: string): string {
-  if (!path.startsWith("/") || path.startsWith("//")) {
-    throw new Error("Application navigation paths must be local absolute paths.");
+const TRUSTED_APP_PATHS = new Set(["/", "/map", "/map/internal", "/account", "/notifications"]);
+
+export function appHref(path: string, appOrigin = window.location.origin): string {
+  if (!TRUSTED_APP_PATHS.has(path)) {
+    throw new Error("Application navigation path is not in the trusted route allowlist.");
   }
-  if (window.location.origin === APP_ASSET_ORIGIN) {
+  if (appOrigin === APP_ASSET_ORIGIN) {
     return `/assets/www/index.html#${path}`;
   }
   return path;
