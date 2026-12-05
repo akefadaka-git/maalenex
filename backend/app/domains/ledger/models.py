@@ -56,6 +56,14 @@ class LedgerTransaction(Base):
     __table_args__ = (
         CheckConstraint("amount_minor_units > 0", name="ck_ledger_transactions_positive_amount"),
         CheckConstraint("status IN ('posted', 'reversed')", name="ck_ledger_transactions_status"),
+        CheckConstraint(
+            "reverses_transaction_id IS NULL OR reverses_transaction_id <> id",
+            name="ck_ledger_transactions_not_self_reversing",
+        ),
+        UniqueConstraint(
+            "reverses_transaction_id",
+            name="uq_ledger_transactions_reverses_transaction",
+        ),
         Index("ix_ledger_transactions_created_at", "created_at"),
     )
 
@@ -68,6 +76,9 @@ class LedgerTransaction(Base):
     currency_code: Mapped[str] = mapped_column(String(3))
     description: Mapped[str] = mapped_column(String(240))
     external_reference: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    reverses_transaction_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("ledger_transactions.id", ondelete="RESTRICT"), nullable=True,
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     posted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
