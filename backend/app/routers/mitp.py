@@ -213,14 +213,20 @@ def register_device(
         "collected_at": datetime.now(UTC),
     }).scalar_one_or_none()
     if source_id is None:
-        source_id = db.execute(text("""
-            SELECT id FROM geo.data_sources
+        existing_source = db.execute(text("""
+            SELECT id, publication_eligible FROM geo.data_sources
             WHERE organization_id = :organization_id
               AND provider = 'MaaleNex MITP'
               AND source_name = 'Internal vehicle telemetry (runtime)'
-              AND publication_eligible = false
             LIMIT 1
-        """), {"organization_id": organization_id}).scalar_one()
+        """), {"organization_id": organization_id}).mappings().first()
+        if existing_source is None or existing_source["publication_eligible"]:
+            db.rollback()
+            raise HTTPException(
+                status_code=409,
+                detail="The internal MITP telemetry source is unavailable or not publication-restricted.",
+            )
+        source_id = existing_source["id"]
 
     device_id = uuid4()
     raw_credential = secrets.token_urlsafe(48)
