@@ -32,6 +32,6 @@ gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
 
 ## Current product boundary
 
-The packaged UI includes passenger journey search and booking holds, booking access verification, booking details and support cases, passenger login/registration/profile, notification inbox/preferences, and public/internal map routes. Passenger authentication is connected through the configurable API client, but a real API origin and production CORS/cookie settings remain deployment inputs. Public map tiles require the separate Martin endpoint and remain in the later GIS integration work package. Payment, ticketing, and real-money movement remain disabled.
+The packaged UI includes passenger journey search and booking holds, booking access verification, booking details and support cases, passenger login/registration/profile, notification inbox/preferences, and public/internal map routes. Passenger authentication is wired through the configurable API client, but a real API origin and production CORS/cookie settings remain deployment inputs. Public map tiles require the separate Martin endpoint and remain in the later GIS integration work package. Payment, ticketing, and real-money movement remain disabled.
 
 No privileged JavaScript bridge, production API connectivity, or live financial operation is included. Android build/emulator success does not establish physical-device, accessibility, independent security-review, or production readiness.
