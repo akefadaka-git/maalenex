@@ -6,6 +6,15 @@ import PublicGeoMap from "./PublicGeoMap";
 
 const mocks = vi.hoisted(() => ({ flyTo: vi.fn(), getCurrentPosition: vi.fn() }));
 
+function stubAttributionFetch(sources: unknown[] = []) {
+  const fetchMock = vi.fn().mockResolvedValue({
+    ok: true,
+    json: async () => ({ sources }),
+  } as Response);
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
 vi.mock("../../AppShell", () => ({
   default: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
@@ -35,6 +44,7 @@ afterEach(() => {
 
 describe("PublicGeoMap location consent", () => {
   it("does not request location until the user explicitly selects the control", () => {
+    stubAttributionFetch();
     const geolocation = { getCurrentPosition: mocks.getCurrentPosition };
     vi.stubGlobal("navigator", { geolocation });
 
@@ -51,6 +61,7 @@ describe("PublicGeoMap location consent", () => {
   });
 
   it("uses the one-time location only to center the local map", () => {
+    stubAttributionFetch();
     mocks.getCurrentPosition.mockImplementation((success: (position: unknown) => void) => {
       success({ coords: { longitude: 36.798589, latitude: 5.767863 } });
     });
@@ -69,6 +80,7 @@ describe("PublicGeoMap location consent", () => {
   });
 
   it("retains manual map use when location permission is denied", () => {
+    stubAttributionFetch();
     mocks.getCurrentPosition.mockImplementation((_success: unknown, error: (value: unknown) => void) => {
       error({ code: 1 });
     });
@@ -84,4 +96,33 @@ describe("PublicGeoMap location consent", () => {
       name: "Map of approved and published MaaleNex geographic features",
     })).toBeTruthy();
   });
+
+  it("shows attribution for published sources without sending staff cookies", async () => {
+    const fetchMock = stubAttributionFetch([{
+      provider: "Synthetic GIS authority",
+      source_name: "Public sample dataset",
+      source_uri: "https://example.invalid/dataset",
+      source_version: "2026-test",
+      license_identifier: "CC-BY-4.0",
+      license_name: "Creative Commons Attribution 4.0",
+      license_uri: "https://creativecommons.org/licenses/by/4.0/",
+      attribution_text: "Credit the synthetic GIS authority.",
+      source_srid: 4326,
+      collected_at: "2026-12-01T00:00:00+00:00",
+      verified_at: "2026-12-02T00:00:00+00:00",
+      license_reviewed_at: "2026-12-02T00:00:00+00:00",
+      published_feature_count: 5,
+    }]);
+    render(<PublicGeoMap />);
+
+    expect(await screen.findByText("Public sample dataset")).toBeTruthy();
+    expect(screen.getByText("Credit the synthetic GIS authority.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "License terms" }).getAttribute("href"))
+      .toBe("https://creativecommons.org/licenses/by/4.0/");
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/v1/geo/public/attributions",
+      expect.objectContaining({ credentials: "omit", cache: "no-store" }),
+    );
+  });
+
 });
