@@ -1,3 +1,4 @@
+import { apiFetch, apiUrl } from "./api";
 import { useEffect, useState, type ReactNode } from "react";
 
 export type Language = "am" | "en";
@@ -45,7 +46,7 @@ export default function AppShell({
       return;
     }
     const controller = new AbortController();
-    fetch("/api/v1/passenger/auth/sessions/current", {
+    apiFetch("/api/v1/passenger/auth/sessions/current", {
       credentials: "include", signal: controller.signal,
     }).then((response) => {
       if (!controller.signal.aborted) setSessionAuthenticated(response.ok);
