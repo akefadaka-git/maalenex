@@ -135,10 +135,13 @@ def _require_encryption_key() -> str:
 @router.get("/devices")
 def list_devices(
     organization_id: UUID,
+    response: Response,
     context: StaffContextDep,
     db: DatabaseSession,
     limit: Annotated[int, Query(ge=1, le=200)] = 100,
 ) -> list[dict]:
+    response.headers["Cache-Control"] = "no-store, private"
+    response.headers["Vary"] = "Cookie"
     _authorize(db, context, organization_id, "platform.tracking.read")
     rows = db.execute(text("""
         SELECT d.id, d.device_identifier, d.status, d.credential_version,
@@ -501,7 +504,8 @@ def change_device_status(
 
 
 @router.post("/telemetry", status_code=status.HTTP_202_ACCEPTED)
-async def receive_telemetry(request: Request, db: DatabaseSession) -> dict:
+async def receive_telemetry(request: Request, response: Response, db: DatabaseSession) -> dict:
+    response.headers["Cache-Control"] = "no-store"
     device_identifier = request.headers.get("X-MITP-Device-ID", "")
     request_timestamp = request.headers.get("X-MITP-Timestamp", "")
     signature = request.headers.get("X-MITP-Signature", "")
