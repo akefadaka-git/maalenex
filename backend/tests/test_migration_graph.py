@@ -60,6 +60,12 @@ def test_notification_outbox_revision_follows_the_global_merge():
     assert outbox.down_revision == "0026_merge_three_streams"
 
 
+
+def test_mitp_runtime_security_follows_notification_outbox():
+    runtime = migration_scripts().get_revision("0028_mitp_runtime_security")
+    assert runtime is not None
+    assert runtime.down_revision == "0027_notification_outbox"
+
 def test_final_merge_joins_platform_and_cargo_streams():
     merge = migration_scripts().get_revision("0026_merge_three_streams")
     assert merge is not None
