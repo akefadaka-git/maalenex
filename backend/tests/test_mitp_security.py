@@ -2,14 +2,13 @@ from datetime import UTC, datetime
 
 import pytest
 from cryptography.fernet import Fernet
-from pydantic import SecretStr
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
 
 from app.core.config import settings
 from app.domains.geo.mitp_runtime import (
+    TelemetryPayload,
     TelemetryRejected,
     _configured_encryption_key,
-    TelemetryPayload,
     decrypt_credential,
     encrypt_credential,
     sign_telemetry,
