@@ -82,11 +82,6 @@ GRANT SELECT (
 """)
     op.execute("""
 GRANT SELECT (
-    organization_id, device_id, vehicle_id, assigned_at, unassigned_at
-) ON geo.device_vehicle_assignments TO maalenex_geo_telemetry_ingester
-""")
-    op.execute("""
-GRANT SELECT (
     id, organization_id, provider, source_name, publication_eligible
 ) ON geo.data_sources TO maalenex_geo_telemetry_ingester
 """)
@@ -114,6 +109,46 @@ WITH CHECK (
 """)
     op.execute("""
 GRANT EXECUTE ON FUNCTION geo.current_organization_id()
+TO maalenex_geo_telemetry_ingester
+""")
+    op.execute("""
+CREATE OR REPLACE FUNCTION geo.resolve_active_device_vehicle(
+    p_device_id uuid,
+    p_organization_id uuid
+)
+RETURNS uuid
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = pg_catalog, geo, public
+AS $active_vehicle$
+DECLARE
+    resolved_vehicle_id uuid;
+BEGIN
+    SELECT a.vehicle_id
+    INTO resolved_vehicle_id
+    FROM geo.device_vehicle_assignments AS a
+    JOIN public.vehicles AS v
+      ON v.id = a.vehicle_id
+     AND v.organization_id = a.organization_id
+    WHERE a.organization_id = p_organization_id
+      AND a.device_id = p_device_id
+      AND a.unassigned_at IS NULL
+      AND v.status = 'active'
+      AND v.review_status = 'approved'
+    ORDER BY a.assigned_at DESC
+    LIMIT 1
+    FOR SHARE OF a, v;
+
+    RETURN resolved_vehicle_id;
+END;
+$active_vehicle$
+""")
+    op.execute("""
+REVOKE ALL ON FUNCTION geo.resolve_active_device_vehicle(uuid, uuid) FROM PUBLIC
+""")
+    op.execute("""
+GRANT EXECUTE ON FUNCTION geo.resolve_active_device_vehicle(uuid, uuid)
 TO maalenex_geo_telemetry_ingester
 """)
 
@@ -173,6 +208,7 @@ FROM CURRENT_USER
 """)
     op.execute("REVOKE EXECUTE ON FUNCTION geo.resolve_device_tenant(text) FROM CURRENT_USER")
     op.execute("REVOKE USAGE ON SCHEMA geo FROM CURRENT_USER")
+    op.execute("DROP FUNCTION IF EXISTS geo.resolve_active_device_vehicle(uuid, uuid)")
     op.execute("DROP FUNCTION IF EXISTS geo.resolve_device_tenant(text)")
     op.execute("DROP POLICY IF EXISTS p_vehicle_positions_telemetry_synthetic_only ON geo.vehicle_positions")
     op.execute("DROP INDEX IF EXISTS geo.uq_geo_mitp_runtime_source")
@@ -194,13 +230,12 @@ REVOKE SELECT (
 """)
     op.execute("""
 REVOKE SELECT (
-    organization_id, device_id, vehicle_id, assigned_at, unassigned_at
-) ON geo.device_vehicle_assignments FROM maalenex_geo_telemetry_ingester
-""")
-    op.execute("""
-REVOKE SELECT (
     id, organization_id, provider, source_name, publication_eligible
 ) ON geo.data_sources FROM maalenex_geo_telemetry_ingester
+""")
+    op.execute("""
+REVOKE EXECUTE ON FUNCTION geo.resolve_active_device_vehicle(uuid, uuid)
+FROM maalenex_geo_telemetry_ingester
 """)
     op.execute("""
 REVOKE EXECUTE ON FUNCTION geo.current_organization_id()
