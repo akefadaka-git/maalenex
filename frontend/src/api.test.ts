@@ -1,0 +1,42 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { apiFetch, apiUrl } from "./api";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+describe("passenger API origin resolution", () => {
+  it("uses same-origin API paths for the web application when no origin is configured", () => {
+    vi.stubEnv("VITE_API_BASE_URL", "");
+    expect(apiUrl("/api/v1/passenger/auth/sessions")).toBe("/api/v1/passenger/auth/sessions");
+  });
+
+  it("uses the configured HTTPS API origin for packaged application requests", () => {
+    vi.stubEnv("VITE_API_BASE_URL", "https://api.example.invalid");
+    expect(apiUrl("/api/v1/passenger/auth/sessions", "https://appassets.androidplatform.net"))
+      .toBe("https://api.example.invalid/api/v1/passenger/auth/sessions");
+  });
+
+  it("fails closed when a packaged application has no API origin", () => {
+    vi.stubEnv("VITE_API_BASE_URL", "");
+    expect(() => apiUrl("/api/v1/passenger/auth/sessions", "https://appassets.androidplatform.net"))
+      .toThrow(/API origin is not configured/);
+  });
+
+  it("rejects API paths outside the versioned API namespace", () => {
+    expect(() => apiUrl("https://attacker.example/collect")).toThrow(/rooted at \/api\/v1/);
+  });
+
+  it("includes credentials on API requests by default", async () => {
+    vi.stubEnv("VITE_API_BASE_URL", "");
+    const fetchMock = vi.fn().mockResolvedValue(new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await apiFetch("/api/v1/passenger/auth/sessions/current");
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/v1/passenger/auth/sessions/current",
+      expect.objectContaining({ credentials: "include" }),
+    );
+  });
+});
