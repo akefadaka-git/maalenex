@@ -188,7 +188,6 @@ def ingest_telemetry(
           AND unassigned_at IS NULL
         ORDER BY assigned_at DESC
         LIMIT 1
-        FOR UPDATE
     """), {
         "organization_id": organization_id,
         "device_id": device_id,
