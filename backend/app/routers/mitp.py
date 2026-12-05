@@ -286,6 +286,7 @@ def assign_device(
         "organization_id": organization_id,
     }).mappings().first()
     if vehicle is None or vehicle["status"] != "active" or vehicle["review_status"] != "approved":
+        db.rollback()
         raise HTTPException(status_code=409, detail="Vehicle must be approved and active.")
 
     _authorize(db, context, organization_id, "platform.tracking.manage")
