@@ -31,7 +31,7 @@ describe("passenger API origin resolution", () => {
 
 
   it("keeps packaged Android navigation inside the trusted asset document", () => {
-    expect(apiHref("/account", "https://appassets.androidplatform.net"))
+    expect(appHref("/account", "https://appassets.androidplatform.net"))
       .toBe("/assets/www/index.html#/account");
   });
 
