@@ -67,6 +67,10 @@ class Settings(BaseSettings):
             raise ValueError("Only development/test environments are permitted in this G1 baseline.")
         if not self.synthetic_data_only:
             raise ValueError("Synthetic-only mode is mandatory in this G1 baseline.")
+        if "*" in self.allowed_origins:
+            raise ValueError(
+                "CORS_ORIGINS must enumerate explicit origins when credentialed CORS is enabled."
+            )
         database = make_url(self.database_url)
         if database.drivername != "postgresql+psycopg":
             raise ValueError("G1 database configuration must use PostgreSQL with psycopg.")
