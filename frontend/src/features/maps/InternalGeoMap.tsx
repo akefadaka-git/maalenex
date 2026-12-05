@@ -1,3 +1,4 @@
+import { apiFetch } from "../../api";
 import { useEffect, useRef, useState } from "react";
 import maplibregl, { type Map as MapLibreMap } from "maplibre-gl";
 import type { FeatureCollection, Point } from "geojson";
@@ -97,7 +98,7 @@ export default function InternalGeoMap() {
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch("/api/v1/auth/sessions/current", {
+    apiFetch("/api/v1/auth/sessions/current", {
       credentials: "include",
       signal: controller.signal,
     }).then((response) => {
@@ -119,7 +120,7 @@ export default function InternalGeoMap() {
     setWorking(true);
     setStatus("Signing in…");
     try {
-      const response = await fetch("/api/v1/auth/sessions", {
+      const response = await apiFetch("/api/v1/auth/sessions", {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
@@ -147,7 +148,7 @@ export default function InternalGeoMap() {
         limit: "500",
       });
       try {
-        const response = await fetch(`/api/v1/geo/internal/vehicles/positions?${params.toString()}`, {
+        const response = await apiFetch(`/api/v1/geo/internal/vehicles/positions?${params.toString()}`, {
           credentials: "include",
           cache: "no-store",
         });
@@ -217,7 +218,7 @@ export default function InternalGeoMap() {
   async function signOut() {
     setWorking(true);
     try {
-      await fetch("/api/v1/auth/sessions/current", {
+      await apiFetch("/api/v1/auth/sessions/current", {
         method: "DELETE",
         credentials: "include",
         headers: { "X-CSRF-Token": csrfCookie() },
