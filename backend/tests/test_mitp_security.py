@@ -78,3 +78,30 @@ def test_telemetry_payload_rejects_unexpected_fields_and_nonfinite_values():
         TelemetryPayload.model_validate(dict(valid, credential="do-not-accept"))
     with pytest.raises(ValidationError):
         TelemetryPayload.model_validate(dict(valid, speed_kph=float("nan")))
+
+
+def test_mitp_telemetry_route_requires_device_authentication_headers():
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    response = TestClient(app).post(
+        "/api/v1/tracking/telemetry",
+        content=b"{}",
+        headers={"Content-Type": "application/json"},
+    )
+    assert response.status_code == 401
+
+
+def test_mitp_device_management_routes_require_staff_session():
+    from uuid import uuid4
+
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    response = TestClient(app).get(
+        "/api/v1/tracking/devices",
+        params={"organization_id": str(uuid4())},
+    )
+    assert response.status_code == 401
