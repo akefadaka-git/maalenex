@@ -40,3 +40,14 @@ export function apiFetch(path: string, init: RequestInit = {}): Promise<Response
     credentials: init.credentials ?? "include",
   });
 }
+
+
+export function appHref(path: string): string {
+  if (!path.startsWith("/") || path.startsWith("//")) {
+    throw new Error("Application navigation paths must be local absolute paths.");
+  }
+  if (window.location.origin === APP_ASSET_ORIGIN) {
+    return `/assets/www/index.html#${path}`;
+  }
+  return path;
+}
