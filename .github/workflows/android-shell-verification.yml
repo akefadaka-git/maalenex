@@ -22,7 +22,7 @@ jobs:
   android-build-and-emulator:
     name: Android assemble, policy tests and emulator smoke
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 50
     steps:
       - name: Checkout exact PR head
         uses: actions/checkout@v4
@@ -98,14 +98,14 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Install and launch on Android 15 emulator
-        timeout-minutes: 20
+        timeout-minutes: 30
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
           target: google_apis
           arch: x86_64
           profile: pixel_2
-          disable-linux-hw-accel: false
+          disable-linux-hw-accel: true
           script: bash .github/scripts/android-emulator-smoke.sh
       - name: Upload bounded WebView smoke evidence
         if: always()
