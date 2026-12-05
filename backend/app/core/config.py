@@ -1,4 +1,4 @@
-from pydantic import model_validator
+from pydantic import SecretStr, model_validator
 from sqlalchemy.engine import make_url
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     secure_cookies: bool = False
     identity_encryption_key: str | None = None
     identity_lookup_key: str | None = None
+    mitp_device_encryption_key: SecretStr | None = None
     identity_expose_test_tokens: bool = False
     identity_email_delivery_enabled: bool = False
     object_storage_enabled: bool = False
