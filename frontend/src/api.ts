@@ -42,6 +42,19 @@ export function apiFetch(path: string, init: RequestInit = {}): Promise<Response
 }
 
 
+export function apiServiceUrl(path: string, appOrigin = window.location.origin): string {
+  if (!path.startsWith("/") || path.startsWith("//")) {
+    throw new Error("Service paths must be local absolute paths.");
+  }
+  const origin = configuredApiOrigin();
+  if (origin) return `${origin}${path}`;
+  if (appOrigin === APP_ASSET_ORIGIN) {
+    throw new Error("Passenger API origin is not configured for this packaged Android build.");
+  }
+  return path;
+}
+
+
 const TRUSTED_APP_PATHS = new Set(["/", "/map", "/map/internal", "/account", "/notifications"]);
 
 export function appHref(path: string, appOrigin = window.location.origin): string {
