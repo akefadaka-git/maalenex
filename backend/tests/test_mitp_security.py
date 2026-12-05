@@ -83,6 +83,14 @@ def test_telemetry_payload_rejects_unexpected_fields_and_nonfinite_values():
     with pytest.raises(ValidationError):
         TelemetryPayload.model_validate(dict(valid, speed_kph=float("nan")))
 
+    integer_values = dict(
+        valid, latitude=6, longitude=37, speed_kph=24,
+        heading_degrees=90, accuracy_meters=8,
+    )
+    assert TelemetryPayload.model_validate(integer_values).latitude == 6.0
+    with pytest.raises(ValidationError):
+        TelemetryPayload.model_validate(dict(valid, latitude=True))
+
 
 def test_mitp_telemetry_route_requires_device_authentication_headers():
     from fastapi.testclient import TestClient
