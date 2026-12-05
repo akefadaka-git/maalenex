@@ -60,8 +60,10 @@ The telemetry role cannot update or delete positions, change device status, read
 legacy tracking tables, or read credential columns beyond the ciphertext needed
 for signature verification. Device-reader access excludes credential ciphertext.
 
-Run Alembic migrations using the same database role used by the API service so
-migration 0028 grants that role the required non-login capability memberships.
+PostgreSQL 16 or newer is required for explicit SET-only role memberships. Run
+Alembic migrations using the same database role used by the API service so
+migration 0028 grants that role the required non-login capability memberships
+without inheriting their privileges outside an explicit SET LOCAL ROLE.
 
 ## Provenance and publication boundary
 
