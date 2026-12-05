@@ -160,7 +160,7 @@ GRANT EXECUTE ON FUNCTION geo.resolve_device_tenant(text) TO CURRENT_USER
 GRANT maalenex_geo_internal_reader, maalenex_geo_device_reader,
     maalenex_geo_tenant_manager, maalenex_geo_catalog_manager,
     maalenex_geo_audit_reader, maalenex_geo_telemetry_ingester
-TO CURRENT_USER
+TO CURRENT_USER WITH INHERIT FALSE, SET TRUE
 """)
 
 
