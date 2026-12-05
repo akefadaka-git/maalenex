@@ -12,7 +12,13 @@ def migration_scripts() -> ScriptDirectory:
 
 
 def test_consolidated_migration_history_has_one_head() -> None:
-    assert migration_scripts().get_heads() == ["0029_geo_pub_expiry"]
+    assert migration_scripts().get_heads() == ["0030_ledger_integrity"]
+
+
+def test_ledger_integrity_follows_publication_expiry():
+    ledger = migration_scripts().get_revision("0030_ledger_integrity")
+    assert ledger is not None
+    assert ledger.down_revision == "0029_geo_pub_expiry"
 
 
 def test_platform_move_stream_joins_the_iroka_enabled_gis_head():
@@ -60,12 +66,10 @@ def test_notification_outbox_revision_follows_the_global_merge():
     assert outbox.down_revision == "0026_merge_three_streams"
 
 
-
 def test_mitp_runtime_security_follows_notification_outbox():
     runtime = migration_scripts().get_revision("0028_mitp_runtime_security")
     assert runtime is not None
     assert runtime.down_revision == "0027_notification_outbox"
-
 
 
 def test_publication_expiry_and_attribution_follow_mitp_runtime_security():
