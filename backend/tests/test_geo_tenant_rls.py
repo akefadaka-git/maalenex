@@ -288,3 +288,161 @@ def test_rls_is_enabled_on_all_canonical_geo_tables():
         assert audit_enabled is True
     finally:
         engine.dispose()
+
+
+def _insert_active_assignment(connection, organization_id, device_id, vehicle_id):
+    connection.execute(text("""
+        INSERT INTO geo.device_vehicle_assignments (
+            id, organization_id, device_id, vehicle_id, assigned_at
+        ) VALUES (:id, :org, :device, :vehicle, now())
+    """), {
+        "id": uuid4(),
+        "org": organization_id,
+        "device": device_id,
+        "vehicle": vehicle_id,
+    })
+
+
+def test_device_reader_is_tenant_scoped_and_cannot_read_device_secrets_or_write():
+    engine = create_engine(settings.database_url)
+    org_a, org_b = uuid4(), uuid4()
+    fixtures = []
+    try:
+        with engine.begin() as connection:
+            for org in (org_a, org_b):
+                values = (org, uuid4(), uuid4(), uuid4(), uuid4())
+                _insert_tenant_fixture(connection, *values)
+                fixtures.append(values)
+
+        with engine.begin() as connection:
+            connection.execute(text("SET LOCAL ROLE maalenex_geo_device_reader"))
+            connection.execute(text("""
+                SELECT pg_catalog.set_config(
+                    'app.current_organization_id', :org, true
+                )
+            """), {"org": str(org_a)})
+            visible = set(connection.scalars(text("SELECT id FROM geo.devices")))
+            assert visible == {fixtures[0][2]}
+            assert fixtures[1][2] not in visible
+            position_ids = set(connection.scalars(text("""
+                SELECT id FROM geo_internal.vehicle_positions
+            """)))
+            assert position_ids == {fixtures[0][4]}
+            with pytest.raises(Exception):
+                connection.execute(text("SELECT credential_ciphertext FROM geo.devices"))
+            with pytest.raises(Exception):
+                connection.execute(text("""
+                    UPDATE geo.devices SET status = 'suspended'
+                    WHERE id = :device
+                """), {"device": fixtures[0][2]})
+    finally:
+        engine.dispose()
+
+
+def test_telemetry_ingester_is_tenant_scoped_and_has_append_only_column_limited_access():
+    engine = create_engine(settings.database_url)
+    org_a, org_b = uuid4(), uuid4()
+    fixtures = []
+    try:
+        with engine.begin() as connection:
+            for org in (org_a, org_b):
+                values = (org, uuid4(), uuid4(), uuid4(), uuid4())
+                _insert_tenant_fixture(connection, *values)
+                _insert_active_assignment(connection, org, values[2], values[1])
+                fixtures.append(values)
+
+        with engine.begin() as connection:
+            connection.execute(text("SET LOCAL ROLE maalenex_geo_telemetry_ingester"))
+            connection.execute(text("""
+                SELECT pg_catalog.set_config(
+                    'app.current_organization_id', :org, true
+                )
+            """), {"org": str(org_a)})
+            visible = set(connection.scalars(text("SELECT id FROM geo.devices")))
+            assert visible == {fixtures[0][2]}
+            assignment_vehicle = connection.scalar(text("""
+                SELECT vehicle_id FROM geo.device_vehicle_assignments
+                WHERE device_id = :device AND unassigned_at IS NULL
+            """), {"device": fixtures[0][2]})
+            assert assignment_vehicle == fixtures[0][1]
+            assert connection.execute(text("""
+                UPDATE geo.devices SET last_sequence = 2, last_seen_at = now()
+                WHERE id = :device
+            """), {"device": fixtures[0][2]}).rowcount == 1
+            connection.execute(text("""
+                INSERT INTO geo.vehicle_positions (
+                    id, organization_id, device_id, vehicle_id, source_id, sequence,
+                    recorded_at, received_at, geom, speed_kph, heading_degrees,
+                    accuracy_meters, is_synthetic
+                ) VALUES (
+                    :position, :org, :device, :vehicle, :source, 2,
+                    now(), now(), ST_SetSRID(ST_MakePoint(37.1, 6.1), 4326),
+                    12, 90, 5, true
+                )
+            """), {
+                "position": uuid4(), "org": org_a, "device": fixtures[0][2],
+                "vehicle": fixtures[0][1], "source": fixtures[0][3],
+            })
+            assert connection.scalar(text("""
+                SELECT count(device_id) FROM geo.vehicle_positions
+                WHERE device_id = :device
+            """), {"device": fixtures[0][2]}) == 2
+            assert connection.scalar(text("""
+                SELECT count(id) FROM geo.devices WHERE id = :other_device
+            """), {"other_device": fixtures[1][2]}) == 0
+            with pytest.raises(Exception):
+                connection.execute(text("SELECT geom FROM geo.vehicle_positions"))
+            with pytest.raises(Exception):
+                connection.execute(text("""
+                    UPDATE geo.vehicle_positions SET is_synthetic = false
+                    WHERE device_id = :device
+                """), {"device": fixtures[0][2]})
+            with pytest.raises(Exception):
+                connection.execute(text("""
+                    DELETE FROM geo.vehicle_positions WHERE device_id = :device
+                """), {"device": fixtures[0][2]})
+
+        with pytest.raises(DBAPIError):
+            with engine.begin() as connection:
+                connection.execute(text("SET LOCAL ROLE maalenex_geo_telemetry_ingester"))
+                connection.execute(text("""
+                    SELECT pg_catalog.set_config(
+                        'app.current_organization_id', :org, true
+                    )
+                """), {"org": str(org_a)})
+                connection.execute(text("""
+                    INSERT INTO geo.vehicle_positions (
+                        id, organization_id, device_id, vehicle_id, source_id, sequence,
+                        recorded_at, received_at, geom, speed_kph, heading_degrees,
+                        accuracy_meters, is_synthetic
+                    ) VALUES (
+                        :position, :org_b, :device_b, :vehicle_b, :source_b, 2,
+                        now(), now(), ST_SetSRID(ST_MakePoint(37.2, 6.2), 4326),
+                        12, 90, 5, true
+                    )
+                """), {
+                    "position": uuid4(), "org_b": org_b, "device_b": fixtures[1][2],
+                    "vehicle_b": fixtures[1][1], "source_b": fixtures[1][3],
+                })
+    finally:
+        engine.dispose()
+
+
+def test_device_tenant_resolver_returns_only_device_and_organization_ids():
+    engine = create_engine(settings.database_url)
+    organization_id, vehicle_id, device_id, source_id, position_id = (
+        uuid4(), uuid4(), uuid4(), uuid4(), uuid4()
+    )
+    try:
+        with engine.begin() as connection:
+            _insert_tenant_fixture(
+                connection, organization_id, vehicle_id, device_id, source_id, position_id
+            )
+        with engine.connect() as connection:
+            resolved = connection.execute(text("""
+                SELECT device_id, organization_id
+                FROM geo.resolve_device_tenant(:identifier)
+            """), {"identifier": str(device_id)}).one()
+            assert resolved == (device_id, organization_id)
+    finally:
+        engine.dispose()
