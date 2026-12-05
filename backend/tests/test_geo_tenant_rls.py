@@ -525,7 +525,7 @@ def test_mitp_database_capabilities_are_nonlogin_noninherit_and_set_only():
     try:
         with engine.connect() as connection:
             roles = connection.execute(text("""
-                SELECT rolname, rolcanlogin, rolsuper, rolbypassrls
+                SELECT rolname, rolcanlogin, rolsuper, rolbypassrls, rolinherit
                 FROM pg_roles
                 WHERE rolname IN (
                     'maalenex_geo_device_reader',
@@ -534,7 +534,7 @@ def test_mitp_database_capabilities_are_nonlogin_noninherit_and_set_only():
             """)).mappings().all()
             assert {row["rolname"] for row in roles} == expected
             assert all(
-                not row["rolcanlogin"] and not row["rolsuper"] and not row["rolbypassrls"]
+                not row["rolcanlogin"] and not row["rolsuper"] and not row["rolbypassrls"] and not row["rolinherit"]
                 for row in roles
             )
             memberships = connection.execute(text("""
