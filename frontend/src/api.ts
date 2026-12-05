@@ -66,3 +66,11 @@ export function resolveAppRoute(
   const candidate = hash.slice(1);
   return TRUSTED_APP_PATHS.has(candidate) ? candidate : currentPackagedRoute;
 }
+
+
+export function appAssetUrl(path: string, appOrigin = window.location.origin): string {
+  if (!path.startsWith("/") || path.startsWith("//")) {
+    throw new Error("Packaged asset paths must be local absolute paths.");
+  }
+  return appOrigin === APP_ASSET_ORIGIN ? `/assets/www${path}` : path;
+}
