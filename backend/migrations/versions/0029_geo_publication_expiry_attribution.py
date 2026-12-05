@@ -1,6 +1,6 @@
 """Enforce publication expiry across public geography and expose attribution.
 
-Revision ID: 0029_geo_publication_expiry_attribution
+Revision ID: 0029_geo_pub_expiry
 Revises: 0028_mitp_runtime_security
 
 Expired and revoked publications must disappear from every public spatial
@@ -8,7 +8,7 @@ view. Attribution metadata is exposed only for currently visible features.
 """
 from alembic import op
 
-revision = "0029_geo_publication_expiry_attribution"
+revision = "0029_geo_pub_expiry"
 down_revision = "0028_mitp_runtime_security"
 branch_labels = None
 depends_on = None
