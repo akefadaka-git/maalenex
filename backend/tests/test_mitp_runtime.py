@@ -1,4 +1,5 @@
 """PostGIS integration tests for canonical MITP device ingestion."""
+# ruff: noqa: I001
 
 import json
 import os
