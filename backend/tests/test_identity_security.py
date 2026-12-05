@@ -1,4 +1,8 @@
-from app.core.config import settings
+from pydantic import ValidationError
+
+from app.core.config import Settings, settings
+import pytest
+
 from app.domains.identity.security import hash_secret, issue_opaque_token, token_digest, verify_secret
 
 def test_secret_hash_verifies_without_storing_plaintext():
@@ -32,3 +36,35 @@ def test_opaque_tokens_are_random_and_digest_is_stable():
     assert first != second
     assert token_digest(first) == token_digest(first)
     assert token_digest(first) != first
+
+
+def _test_settings(**overrides):
+    values = {
+        "app_env": "test",
+        "synthetic_data_only": True,
+        "database_url": "postgresql+psycopg://localhost:5432/maalenex_dev",
+    }
+    values.update(overrides)
+    return Settings(_env_file=None, **values)
+
+
+def test_runtime_configuration_rejects_production_environment():
+    with pytest.raises(ValidationError, match="Only development/test environments"):
+        _test_settings(app_env="production")
+
+
+def test_runtime_configuration_rejects_non_synthetic_mode():
+    with pytest.raises(ValidationError, match="Synthetic-only mode is mandatory"):
+        _test_settings(synthetic_data_only=False)
+
+
+def test_runtime_configuration_rejects_remote_database_hosts():
+    with pytest.raises(ValidationError, match="database host must be local"):
+        _test_settings(
+            database_url="postgresql+psycopg://db.example.invalid:5432/maalenex_dev"
+        )
+
+
+def test_credentialed_cors_rejects_wildcard_origins():
+    with pytest.raises(ValidationError, match="explicit origins"):
+        _test_settings(cors_origins="*")
