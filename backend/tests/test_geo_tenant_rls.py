@@ -118,10 +118,9 @@ def test_internal_reader_cannot_read_sensitive_device_or_quarantine_tables():
             "geo.devices", "geo.device_vehicle_assignments",
             "geo.legacy_tracking_quarantine",
         ):
-            with engine.begin() as connection:
+            with pytest.raises(DBAPIError), engine.begin() as connection:
                 connection.execute(text("SET LOCAL ROLE maalenex_geo_internal_reader"))
-                with pytest.raises(DBAPIError):
-                    connection.execute(text(f"SELECT * FROM {relation} LIMIT 1"))
+                connection.execute(text(f"SELECT * FROM {relation} LIMIT 1"))
     finally:
         engine.dispose()
 
@@ -244,10 +243,9 @@ def test_geo_audit_events_are_tenant_scoped_and_append_only():
                 "platform.tracking.read", "read", "authorized",
             )
 
-        with engine.begin() as connection:
+        with pytest.raises(DBAPIError), engine.begin() as connection:
             connection.execute(text("SET LOCAL ROLE maalenex_geo_internal_reader"))
-            with pytest.raises(DBAPIError):
-                connection.execute(text("SELECT * FROM geo_audit.events"))
+            connection.execute(text("SELECT * FROM geo_audit.events"))
 
         with pytest.raises(DBAPIError), engine.begin() as connection:
             connection.execute(text("""
