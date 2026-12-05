@@ -50,7 +50,8 @@ def _published_location(connection, source_id, name, *, expiry, status="publishe
         ) VALUES (
             'location', :entity, :source, :status, now() - interval '2 days',
             CASE WHEN :status = 'revoked' THEN now() ELSE NULL END,
-            :expiry
+            CASE WHEN :expiry = 'expired' THEN now() - interval '1 day'
+                 ELSE now() + interval '1 day' END
         )
     """), {
         "entity": location_id,
@@ -98,15 +99,15 @@ def test_expired_and_revoked_features_are_hidden_and_not_attributed():
 
             expired_id = _published_location(
                 connection, expired_source, "EXPIRED-DO-NOT-SHOW",
-                expiry=text("now() - interval '1 day'"),
+                expiry="expired",
             )
             revoked_id = _published_location(
                 connection, revoked_source, "REVOKED-DO-NOT-SHOW",
-                expiry=text("now() + interval '1 day'"), status="revoked",
+                expiry="valid", status="revoked",
             )
             active_id = _published_location(
                 connection, active_source, "Current published location",
-                expiry=text("now() + interval '1 day'"),
+                expiry="valid",
             )
 
         with engine.begin() as connection:
