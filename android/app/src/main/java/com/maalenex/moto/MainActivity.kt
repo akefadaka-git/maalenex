@@ -63,7 +63,9 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.rgb(7, 26, 28))
             settings.javaScriptEnabled = true
             settings.setGeolocationEnabled(true)
-            settings.domStorageEnabled = false
+            // The passenger UI uses sessionStorage only for a non-secret active-booking reference.
+            // Authentication credentials remain in HttpOnly API cookies, not WebView storage.
+            settings.domStorageEnabled = true
             settings.allowFileAccess = false
             settings.allowContentAccess = false
             settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
