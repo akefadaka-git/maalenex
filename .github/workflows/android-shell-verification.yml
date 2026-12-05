@@ -99,6 +99,10 @@ jobs:
           retention-days: 14
       - name: Install and launch on Android 15 emulator
         timeout-minutes: 30
+        # GitHub hosted Linux runners lack KVM. The emulator exits immediately
+        # with "-accel off" unless its documented TCG fallback is explicitly enabled.
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
