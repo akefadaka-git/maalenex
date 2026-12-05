@@ -62,13 +62,23 @@ class TrustedNavigationPolicyTest {
         ).forEach { assertFalse(TrustedNavigationPolicy.isTrustedDocumentUrl(it)) }
     }
 
-    @Test fun rejectsQueryFragmentsAndMalformedUrls() {
+    @Test fun acceptsOnlyExplicitPackagedSpaRouteFragments() {
+        listOf("/", "/map", "/map/internal", "/account", "/notifications").forEach { route ->
+            assertTrue(TrustedNavigationPolicy.isTrustedDocumentUrl(
+                "https://appassets.androidplatform.net/assets/www/index.html#$route"
+            ))
+        }
+    }
+
+    @Test fun rejectsQueriesUnapprovedFragmentsAndMalformedUrls() {
         assertFalse(TrustedNavigationPolicy.isTrustedDocumentUrl(
             "https://appassets.androidplatform.net/assets/www/index.html?next=https://evil.example"
         ))
-        assertFalse(TrustedNavigationPolicy.isTrustedDocumentUrl(
-            "https://appassets.androidplatform.net/assets/www/index.html#external"
-        ))
+        listOf("#external", "#/admin", "#//evil.example", "#/%2e%2e/private").forEach { fragment ->
+            assertFalse(TrustedNavigationPolicy.isTrustedDocumentUrl(
+                "https://appassets.androidplatform.net/assets/www/index.html$fragment"
+            ))
+        }
         assertFalse(TrustedNavigationPolicy.isTrustedDocumentUrl("not a URL"))
         assertFalse(TrustedNavigationPolicy.isTrustedDocumentUrl("https:///assets/www/index.html"))
     }
