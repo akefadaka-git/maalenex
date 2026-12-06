@@ -5,6 +5,9 @@ SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
 export ANDROID_HOME="$SDK_ROOT"
 export ANDROID_SDK_ROOT="$SDK_ROOT"
 export ANDROID_I_WANT_MY_TCG=yes
+# Pin AVD creation and emulator lookup to the same per-user directory.
+export ANDROID_AVD_HOME="${ANDROID_AVD_HOME:-$HOME/.android/avd}"
+mkdir -p "$ANDROID_AVD_HOME"
 export PATH="$SDK_ROOT/platform-tools:$SDK_ROOT/emulator:$SDK_ROOT/cmdline-tools/latest/bin:$PATH"
 
 ARTIFACT_DIR="artifacts/android-smoke"
@@ -43,6 +46,8 @@ AVDMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name avdmanager | sort | t
 test -n "$SDKMANAGER" && test -n "$AVDMANAGER"
 "$SDKMANAGER" "system-images;android-35;google_apis;x86_64" "platform-tools" "emulator"
 echo "no" | "$AVDMANAGER" create avd --force --name "$AVD_NAME" --package "system-images;android-35;google_apis;x86_64" --device "pixel_2"
+test -s "$ANDROID_AVD_HOME/$AVD_NAME.ini"
+"$SDK_ROOT/emulator/emulator" -list-avds | grep -Fx "$AVD_NAME"
 
 # GitHub-hosted Linux runners have no KVM. Explicit TCG is required by recent
 # emulator releases. Launch directly so the upstream action's immediate
