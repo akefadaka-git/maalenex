@@ -38,8 +38,15 @@ cleanup() {
   if [[ -n "$EMULATOR_PID" ]]; then
     adb -s "$DEVICE" emu kill >/dev/null 2>&1 || true
     kill "$EMULATOR_PID" >/dev/null 2>&1 || true
-    # Bound the process wait so a stuck emulator cannot hang runner cleanup.
-    timeout 15s bash -c 'wait "$1"' _ "$EMULATOR_PID" 2>/dev/null || true
+    # Bound shutdown polling, then force-stop and reap any stuck emulator.
+    for attempt in $(seq 1 15); do
+      kill -0 "$EMULATOR_PID" 2>/dev/null || break
+      sleep 1
+    done
+    if kill -0 "$EMULATOR_PID" 2>/dev/null; then
+      kill -9 "$EMULATOR_PID" >/dev/null 2>&1 || true
+    fi
+    wait "$EMULATOR_PID" 2>/dev/null || true
   fi
   exit "$status"
 }
