@@ -4,13 +4,14 @@
 
 This configuration is for an isolated, synthetic-data-only staging environment. It is not a production deployment configuration and does not authorize public launch, real passenger/operator records, identity documents, live dispatch, payment collection, ticket issuance, boarding, or operational use.
 
-The application rejects `APP_ENV=production` and rejects `SYNTHETIC_DATA_ONLY=false`. The staging settings validator accepts only a Render PostgreSQL endpoint, the database name `maalenex_staging`, TLS-required database connections, explicit HTTPS CORS origins, and secure cookies.
+The application rejects `APP_ENV=production` and rejects `SYNTHETIC_DATA_ONLY=false`. Staging accepts only a Render PostgreSQL endpoint, the database name `maalenex_staging`, TLS-required database connections, explicit HTTPS CORS origins, and secure cookies.
 
 ## Hosting split
 
 - Keep the static web frontend on the existing PHP/MySQL-only Plesk hosting.
 - Host the FastAPI API as a separate Render Docker web service.
-- Create a separate Render PostgreSQL database for staging and enable the PostGIS extension through the reviewed staging migration/setup process.
+- Create a separate Render PostgreSQL database for staging and enable the PostGIS extension on the staging database through the reviewed staging setup process.
+- Place the API and database in the same Render region and use the database's internal connection URL where possible. The staging validator accepts Render's internal `dpg-...` hostname and external `*.render.com` hostname; both must set `sslmode=require`.
 - Do not point this service at a Plesk MySQL database or any production database.
 - Configure the Android staging build with the public HTTPS URL of this API and keep the production API origin unset until separately approved.
 
@@ -37,14 +38,14 @@ Set these in the Render service environment. Do not commit credentials or real o
 Render PostgreSQL connection URL shape:
 
 ```text
-postgresql+psycopg://USER:PASSWORD@HOST.render.com:5432/maalenex_staging?sslmode=require
+postgresql+psycopg://USER:PASSWORD@RENDER_INTERNAL_OR_EXTERNAL_HOST:5432/maalenex_staging?sslmode=require
 ```
 
-The app normalizes Render's standard `postgres://` or `postgresql://` scheme to SQLAlchemy's `postgresql+psycopg://` driver. Store the full URL as a Render secret/environment variable, never in source control or client-side frontend variables.
+For the Render API service in the same region as its staging database, prefer the internal connection URL to keep traffic on Render's private network. Render's internal URL can also use `sslmode=require`; external connections require TLS. Store the full URL as a Render secret/environment variable, never in source control or client-side frontend variables.
 
 ## Deploy and verify
 
-1. Create a new, dedicated Render PostgreSQL instance named for staging; do not reuse `south-omo-market-api-test-f1lj` or any other application database.
+1. Create a new, dedicated Render PostgreSQL instance named for staging; set its database name to `maalenex_staging`. Do not reuse `south-omo-market-api-test-f1lj` or any other application database.
 2. Enable the PostGIS extension on the staging database only after checking the current Alembic migration chain and extension requirements.
 3. Create the Render web service from this repository and the root `render.yaml`; inspect the blueprint diff before applying it.
 4. Set all required environment variables and the exact staging frontend origin.
