@@ -71,6 +71,48 @@ jobs:
         run: python -m pytest -q
       - name: Apply database migrations
         run: python -m alembic upgrade head
+      - name: Diagnose legacy the_geom reflection warning
+        run: |
+          python - <<'PY'
+          import os
+          from sqlalchemy import create_engine, text
+
+          query = text("""
+              SELECT namespace.nspname AS schema_name,
+                     relation.relname AS relation_name,
+                     relation.relkind AS relation_kind,
+                     attribute.attname AS column_name,
+                     format_type(attribute.atttypid, attribute.atttypmod) AS column_type
+              FROM pg_class AS relation
+              JOIN pg_namespace AS namespace
+                ON namespace.oid = relation.relnamespace
+              JOIN pg_attribute AS attribute
+                ON attribute.attrelid = relation.oid
+              JOIN pg_type AS column_type
+                ON column_type.oid = attribute.atttypid
+              WHERE relation.relkind IN ('r', 'p')
+                AND attribute.attnum > 0
+                AND NOT attribute.attisdropped
+                AND attribute.attname = 'the_geom'
+                AND column_type.typname = 'geometry'
+              ORDER BY namespace.nspname, relation.relname
+          """)
+
+          with create_engine(os.environ["DATABASE_URL"]).connect() as connection:
+              rows = connection.execute(query).mappings().all()
+
+          if not rows:
+              print("NO_TABLE_WITH_THE_GEOM_GEOMETRY_COLUMN")
+          else:
+              for row in rows:
+                  print(
+                      "THE_GEOM_RELATION "
+                      f"{row['schema_name']}.{row['relation_name']} "
+                      f"kind={row['relation_kind']} "
+                      f"column={row['column_name']} "
+                      f"type={row['column_type']}"
+                  )
+          PY
       - name: Check Alembic metadata parity
         run: python -m alembic check
       - name: Verify clean downgrade and re-upgrade
