@@ -44,8 +44,8 @@ trap cleanup EXIT
 SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort | tail -n 1)"
 AVDMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name avdmanager | sort | tail -n 1)"
 test -n "$SDKMANAGER" && test -n "$AVDMANAGER"
-"$SDKMANAGER" "system-images;android-35;google_apis;x86_64" "platform-tools" "emulator"
-echo "no" | "$AVDMANAGER" create avd --force --name "$AVD_NAME" --package "system-images;android-35;google_apis;x86_64" --device "pixel_2"
+"$SDKMANAGER" "system-images;android-35;default;x86_64" "platform-tools" "emulator"
+echo "no" | "$AVDMANAGER" create avd --force --name "$AVD_NAME" --package "system-images;android-35;default;x86_64" --device "pixel_2"
 test -s "$ANDROID_AVD_HOME/$AVD_NAME.ini"
 "$SDK_ROOT/emulator/emulator" -list-avds | grep -Fx "$AVD_NAME"
 
