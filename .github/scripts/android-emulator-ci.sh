@@ -14,8 +14,9 @@ ARTIFACT_DIR="artifacts/android-smoke"
 mkdir -p "$ARTIFACT_DIR"
 EMULATOR_LOG="$ARTIFACT_DIR/emulator.log"
 LOGCAT_LOG="$ARTIFACT_DIR/logcat-on-failure.txt"
-AVD_NAME="maalenex-ci-api35"
+AVD_NAME="maalenex-ci-api36"
 DEVICE="emulator-5554"
+SYSTEM_IMAGE="system-images;android-36;google_apis;x86_64"
 EMULATOR_PID=""
 
 collect_diagnostics() {
@@ -37,7 +38,8 @@ cleanup() {
   if [[ -n "$EMULATOR_PID" ]]; then
     adb -s "$DEVICE" emu kill >/dev/null 2>&1 || true
     kill "$EMULATOR_PID" >/dev/null 2>&1 || true
-    wait "$EMULATOR_PID" 2>/dev/null || true
+    # Bound the process wait so a stuck emulator cannot hang runner cleanup.
+    timeout 15s bash -c 'wait "$1"' _ "$EMULATOR_PID" 2>/dev/null || true
   fi
   exit "$status"
 }
@@ -46,14 +48,13 @@ trap cleanup EXIT
 SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort | tail -n 1)"
 AVDMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name avdmanager | sort | tail -n 1)"
 test -n "$SDKMANAGER" && test -n "$AVDMANAGER"
-"$SDKMANAGER" "system-images;android-35;google_apis;x86_64" "platform-tools" "emulator"
-echo "no" | "$AVDMANAGER" create avd --force --name "$AVD_NAME" --package "system-images;android-35;google_apis;x86_64" --device "pixel_2"
+"$SDKMANAGER" "$SYSTEM_IMAGE" "platform-tools" "emulator"
+echo "no" | "$AVDMANAGER" create avd --force --name "$AVD_NAME" --package "$SYSTEM_IMAGE" --device "pixel_2"
 test -s "$ANDROID_AVD_HOME/$AVD_NAME.ini"
 "$SDK_ROOT/emulator/emulator" -list-avds | grep -Fx "$AVD_NAME"
 
 # GitHub-hosted Linux runners have no KVM. Explicit TCG is required by recent
-# emulator releases. Launch directly so the upstream action's immediate
-# post-boot keyevent does not race Android system-service initialization.
+# emulator releases. Launch directly so Android system services can settle.
 emulator -avd "$AVD_NAME" -port 5554 -no-window -gpu swiftshader_indirect \
   -no-snapshot -noaudio -no-boot-anim -camera-back none -accel off \
   > "$EMULATOR_LOG" 2>&1 &
@@ -92,6 +93,14 @@ for attempt in $(seq 1 120); do
 done
 if [[ "$services_ready" != "true" ]]; then
   echo "FAIL: Android package manager did not become responsive after boot"
+  exit 1
+fi
+
+# Capture the provider selected by Android before the app starts. Fail fast if
+# the image still bundles the obsolete WebView build observed in Android 15.
+adb -s "$DEVICE" shell dumpsys webviewupdate > "$ARTIFACT_DIR/webview-provider-before-launch.txt"
+if grep -q "124.0.6367.219" "$ARTIFACT_DIR/webview-provider-before-launch.txt"; then
+  echo "FAIL: Android 16 emulator selected obsolete WebView 124.0.6367.219"
   exit 1
 fi
 
