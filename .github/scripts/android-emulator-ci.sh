@@ -24,6 +24,8 @@ collect_diagnostics() {
     adb -s "$DEVICE" logcat -b all -d -v threadtime > "$LOGCAT_LOG" 2>&1
     adb -s "$DEVICE" shell getprop > "$ARTIFACT_DIR/device-properties.txt" 2>&1
     adb -s "$DEVICE" shell dumpsys activity services > "$ARTIFACT_DIR/activity-services.txt" 2>&1
+    adb -s "$DEVICE" shell dumpsys webviewupdate > "$ARTIFACT_DIR/webview-provider.txt" 2>&1
+    adb -s "$DEVICE" shell dumpsys meminfo com.maalenex.moto > "$ARTIFACT_DIR/app-memory.txt" 2>&1
   fi
 }
 
@@ -44,8 +46,8 @@ trap cleanup EXIT
 SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort | tail -n 1)"
 AVDMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name avdmanager | sort | tail -n 1)"
 test -n "$SDKMANAGER" && test -n "$AVDMANAGER"
-"$SDKMANAGER" "system-images;android-35;default;x86_64" "platform-tools" "emulator"
-echo "no" | "$AVDMANAGER" create avd --force --name "$AVD_NAME" --package "system-images;android-35;default;x86_64" --device "pixel_2"
+"$SDKMANAGER" "system-images;android-35;google_apis;x86_64" "platform-tools" "emulator"
+echo "no" | "$AVDMANAGER" create avd --force --name "$AVD_NAME" --package "system-images;android-35;google_apis;x86_64" --device "pixel_2"
 test -s "$ANDROID_AVD_HOME/$AVD_NAME.ini"
 "$SDK_ROOT/emulator/emulator" -list-avds | grep -Fx "$AVD_NAME"
 
