@@ -8,7 +8,7 @@ services:
     dockerfilePath: ./backend/Dockerfile
     healthCheckPath: /api/v1/health
     autoDeploy: false
-    startCommand: alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-10000}
+    dockerCommand: sh -c 'alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT'
     envVars:
       - key: APP_NAME
         value: MaaleNex Moto Staging
