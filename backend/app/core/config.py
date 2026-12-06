@@ -65,7 +65,7 @@ class Settings(BaseSettings):
             if bool(self.identity_smtp_username) != bool(self.identity_smtp_password):
                 raise ValueError("SMTP username and password must be configured together.")
         if self.app_env not in {"development", "test", "staging"}:
-            raise ValueError("Only development/test and synthetic-only staging are permitted.")
+            raise ValueError("Only development/test environments and synthetic-only staging are permitted.")
         if not self.synthetic_data_only:
             raise ValueError("Synthetic-only mode is mandatory in every supported environment.")
         if "*" in self.allowed_origins:
