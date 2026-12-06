@@ -7,7 +7,7 @@ on:
       - "android/**"
       - "frontend/**"
       - "backend/**"
-      - ".github/scripts/android-emulator-smoke.sh"
+      - ".github/scripts/android-emulator-smoke.sh"\n      - ".github/scripts/android-emulator-ci.sh"
       - ".github/scripts/verify-android-web-csp.py"
       - ".github/workflows/android-shell-verification.yml"
 
@@ -98,19 +98,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Install and launch on Android 15 emulator
-        timeout-minutes: 30
-        # GitHub hosted Linux runners lack KVM. The emulator exits immediately
-        # with "-accel off" unless its documented TCG fallback is explicitly enabled.
-        env:
-          ANDROID_I_WANT_MY_TCG: "yes"
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          profile: pixel_2
-          disable-linux-hw-accel: true
-          script: bash .github/scripts/android-emulator-smoke.sh
+        timeout-minutes: 25
+        run: bash .github/scripts/android-emulator-ci.sh
       - name: Upload bounded WebView smoke evidence
         if: always()
         uses: actions/upload-artifact@v4
