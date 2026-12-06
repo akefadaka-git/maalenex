@@ -19,6 +19,12 @@ for attempt in $(seq 1 60); do
   sleep 2
 done
 
+api_level="$(adb_cmd shell getprop ro.build.version.sdk | tr -d '\r')"
+if [[ "$api_level" != "36" ]]; then
+  echo "FAIL: expected Android 16 / API 36, found API $api_level"
+  exit 1
+fi
+
 test -s "$APK"
 adb_cmd install -r "$APK"
 adb_cmd logcat -c
@@ -90,7 +96,7 @@ if payload["rootPresent"] is not True or not isinstance(payload["rootTextLength"
     raise SystemExit(f"FAIL: React root did not render meaningful content: {payload}")
 if "WEBVIEW_MAIN_FRAME_ERROR" in log or "WEBVIEW_CSP_VIOLATION" in log or "FATAL EXCEPTION" in log:
     raise SystemExit("FAIL: WebView main-frame, CSP or native fatal error detected")
-print("PASS: Android 15 emulator booted")
+print("PASS: Android 16 (API 36) emulator booted")
 print("PASS: packaged WebView loaded appassets document")
 print(f"PASS: decoded document probe: {json.dumps(payload, separators=(',', ':'))}")
 print("PASS: React root rendered non-empty application content")
