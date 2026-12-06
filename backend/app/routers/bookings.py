@@ -69,6 +69,14 @@ def _require_origin(request: Request) -> None:
         raise HTTPException(status_code=403, detail="Request origin is not allowed.")
 
 
+def _cookie_policy(request: Request) -> tuple[bool, str]:
+    secure = settings.should_use_secure_cookies(request.url.scheme)
+    origin = request.headers.get("origin")
+    request_origin = str(request.base_url).rstrip("/")
+    same_site = "none" if secure and origin and origin != request_origin else "lax"
+    return secure, same_site
+
+
 def current_booking_grant(
     booking_id: UUID, request: Request, db: Session = Depends(get_db),
 ) -> BookingAccessGrant:
@@ -162,15 +170,15 @@ def verify_booking_access_challenge(
     except BookingAccessError:
         db.commit()
         raise HTTPException(status_code=401, detail="Invalid or expired booking verification.")
-    secure_cookie = settings.should_use_secure_cookies(request.url.scheme)
+    secure_cookie, same_site = _cookie_policy(request)
     cookie_path = f"{settings.api_prefix}/bookings/{booking.id}"
     response.set_cookie(
         ACCESS_COOKIE, access_token, max_age=2 * 60 * 60,
-        httponly=True, secure=secure_cookie, samesite="lax", path=cookie_path,
+        httponly=True, secure=secure_cookie, samesite=same_site, path=cookie_path,
     )
     response.set_cookie(
         CSRF_COOKIE, csrf_token, max_age=2 * 60 * 60,
-        httponly=False, secure=secure_cookie, samesite="lax", path="/",
+        httponly=False, secure=secure_cookie, samesite=same_site, path="/",
     )
     return {"booking_id": str(booking.id), "scope": grant.scope, "expires_at": grant.expires_at.isoformat()}
 
@@ -363,11 +371,12 @@ def revoke_guest_booking_access(
         raise HTTPException(status_code=403, detail="Booking access revocation authorization failed.")
     revoked = revoke_booking_grants(db, booking_id=booking_id)
     db.commit()
+    secure_cookie, same_site = _cookie_policy(request)
     response.delete_cookie(
         ACCESS_COOKIE, path=f"{settings.api_prefix}/bookings/{booking_id}",
-        samesite="lax",
+        secure=secure_cookie, samesite=same_site,
     )
-    response.delete_cookie(CSRF_COOKIE, path="/", samesite="lax")
+    response.delete_cookie(CSRF_COOKIE, path="/", secure=secure_cookie, samesite=same_site)
     return {"booking_id": str(booking_id), "revoked_grants": revoked, "access_revoked": True}
 
 

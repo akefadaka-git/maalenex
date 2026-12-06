@@ -1,8 +1,23 @@
 from datetime import datetime
 from uuid import UUID, uuid4
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, Integer, JSON, String, Uuid, UniqueConstraint, func, text
+
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    UniqueConstraint,
+    Uuid,
+    func,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
+
 from app.db.base import Base
+
 
 class BookingContact(Base):
     __tablename__ = "booking_contacts"
@@ -18,10 +33,16 @@ class Passenger(Base):
 
 class Booking(Base):
     __tablename__ = "bookings"
+    __table_args__ = (
+        Index("ix_bookings_status_expires_at", "status", "expires_at"),
+    )
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     booking_reference: Mapped[str] = mapped_column(String(32), unique=True)
     booking_contact_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("booking_contacts.id", ondelete="RESTRICT"))
     trip_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("trips.id", ondelete="RESTRICT"), index=True)
+    passenger_account_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("passenger_accounts.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     status: Mapped[str] = mapped_column(String(32), default="draft", index=True)
     currency_code: Mapped[str] = mapped_column(String(3), default="ETB")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

@@ -1,80 +1,105 @@
-name: MaaleNex A3 exact-HEAD dependency security audit
+name: MaaleNex A3 exact-HEAD security gates
 
 on:
   push:
     branches:
+      - feat/a3-canonical-postgis-integration
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "android/**"
+      - ".github/workflows/a3-exact-head-security-audit.yml"
+  pull_request:
+    branches:
       - main
     paths:
-      - ".github/security-triggers/a3-exact-head-audit/**"
+      - "backend/**"
+      - "frontend/**"
+      - "android/**"
+      - ".github/workflows/a3-exact-head-security-audit.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: a3-security-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  backend-dependencies:
+  python-dependencies:
     name: Python dependency vulnerability audit
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - label: PR-9
-            ref: 15348386fca41340a1ed2d27901e43f01da00ad1
-          - label: PR-10
-            ref: a80c56639142ebe6440ffdda12b7d37524c3474c
     steps:
-      - name: Checkout exact PR HEAD
+      - name: Checkout exact tested commit
         uses: actions/checkout@v4
         with:
-          ref: ${{ matrix.ref }}
           persist-credentials: false
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install Python dependency auditor
+      - name: Install dependency auditor
         run: python -m pip install --upgrade pip-audit
-      - name: Build a requirements-only audit input
+      - name: Audit backend runtime and development dependency tree
         working-directory: backend
         run: |
           python - <<'PY' > "$RUNNER_TEMP/requirements-audit.txt"
           import tomllib
           from pathlib import Path
+
           project = tomllib.loads(Path("pyproject.toml").read_text())
           for requirement in project["project"]["dependencies"]:
               print(requirement)
           for requirement in project["project"].get("optional-dependencies", {}).get("dev", []):
               print(requirement)
           PY
-      - name: Audit Python dependencies and transitive requirements
-        working-directory: backend
-        run: pip-audit --strict -r "$RUNNER_TEMP/requirements-audit.txt"
+          pip-audit --strict -r "$RUNNER_TEMP/requirements-audit.txt"
 
   frontend-dependencies:
     name: npm dependency vulnerability audit
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - label: PR-9
-            ref: 15348386fca41340a1ed2d27901e43f01da00ad1
-          - label: PR-10
-            ref: a80c56639142ebe6440ffdda12b7d37524c3474c
     steps:
-      - name: Checkout exact PR HEAD
+      - name: Checkout exact tested commit
         uses: actions/checkout@v4
         with:
-          ref: ${{ matrix.ref }}
           persist-credentials: false
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "24"
-      - name: Resolve an ephemeral lockfile without repository mutation
+          node-version: "22"
+      - name: Resolve ephemeral lockfile without repository mutation
         working-directory: frontend
         run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
       - name: Audit complete frontend dependency tree
         working-directory: frontend
         run: npm audit --audit-level=high
+      - name: Export resolved frontend lockfile for deterministic pinning
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-package-lock-${{ github.sha }}
+          path: frontend/package-lock.json
+          if-no-files-found: warn
+          retention-days: 14
+
+  codeql:
+    name: CodeQL static application security analysis
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout exact tested commit
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: python,javascript-typescript
+      - name: Autobuild
+        uses: github/codeql-action/autobuild@v3
+      - name: Analyze
+        uses: github/codeql-action/analyze@v3

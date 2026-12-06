@@ -21,7 +21,7 @@ describe("passenger trip search shell", () => {
     }));
     render(<App />);
     expect(screen.getByRole("heading", { name: "ጉዞዎን ያቅዱ።" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "ወደ ዋና ይዘት ዝለል" }).getAttribute("href")).toBe("#hero-title");
+    expect(screen.getByRole("link", { name: "ወደ ዋና ይዘት ዝለል" }).getAttribute("href")).toBe("#main-content");
     await waitFor(() => expect(screen.getByRole("option", { name: "Jinka" })).toBeTruthy());
     expect(document.documentElement.lang).toBe("am");
   });
@@ -45,9 +45,13 @@ describe("passenger trip search shell", () => {
       fare: { amount_minor_units: 250000, currency_code: "ETB" },
       reservation_only: true, ticketing_enabled: false, payment_enabled: false,
     };
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce({ ok: true, json: async () => locations })
-      .mockResolvedValueOnce({ ok: true, json: async () => [trip] });
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/catalog/locations")) return Promise.resolve({ ok: true, json: async () => locations });
+      if (url.includes("/passenger/auth/sessions/current")) return Promise.resolve({ ok: false });
+      if (url.includes("/trips/search")) return Promise.resolve({ ok: true, json: async () => [trip] });
+      return Promise.resolve({ ok: false });
+    });
     vi.stubGlobal("fetch", fetchMock);
     render(<App />);
     await waitFor(() => expect(screen.getAllByRole("option", { name: "Wolaita Sodo" }).length).toBeGreaterThan(0));
@@ -55,7 +59,7 @@ describe("passenger trip search shell", () => {
     await waitFor(() => expect(screen.getByText(/Jinka Bus Terminal.*12/)).toBeTruthy());
     expect(screen.getByText(/የመድረሻ ግምት/)).toBeTruthy();
     expect(screen.getByText(/የመረጃ መጨረሻ ዝመና/)).toBeTruthy();
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
   it("loads seat inventory and allows selecting only available seats", async () => {
@@ -66,13 +70,17 @@ describe("passenger trip search shell", () => {
     fare: { amount_minor_units: 250000, currency_code: "ETB" },
     reservation_only: true, ticketing_enabled: false, payment_enabled: false,
   };
-  const fetchMock = vi.fn()
-    .mockResolvedValueOnce({ ok: true, json: async () => locations })
-    .mockResolvedValueOnce({ ok: true, json: async () => [trip] })
-    .mockResolvedValueOnce({ ok: true, json: async () => [
+  const fetchMock = vi.fn((input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("/catalog/locations")) return Promise.resolve({ ok: true, json: async () => locations });
+    if (url.includes("/passenger/auth/sessions/current")) return Promise.resolve({ ok: false });
+    if (url.includes("/trips/search")) return Promise.resolve({ ok: true, json: async () => [trip] });
+    if (url.includes("/trips/trip-1/seats")) return Promise.resolve({ ok: true, json: async () => [
       { trip_seat_id: "seat-1", seat_code: "A1", available: true },
       { trip_seat_id: "seat-2", seat_code: "A2", available: false },
     ] });
+    return Promise.resolve({ ok: false });
+  });
   vi.stubGlobal("fetch", fetchMock);
   render(<App />);
   await waitFor(() => expect(screen.getAllByRole("option", { name: "Wolaita Sodo" }).length).toBeGreaterThan(0));
@@ -99,13 +107,21 @@ describe("passenger trip search shell", () => {
     type SeatResponse = { ok: boolean; json: () => Promise<Array<{ trip_seat_id: string; seat_code: string; available: boolean }>> };
     let resolveFirstSeats!: (response: SeatResponse) => void;
     const firstSeats = new Promise<SeatResponse>((resolve) => { resolveFirstSeats = resolve; });
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce({ ok: true, json: async () => locations })
-      .mockResolvedValueOnce({ ok: true, json: async () => [tripA, tripB] })
-      .mockReturnValueOnce(firstSeats)
-      .mockResolvedValueOnce({ ok: true, json: async () => [
+    let firstSeatSignal: AbortSignal | undefined;
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/catalog/locations")) return Promise.resolve({ ok: true, json: async () => locations });
+      if (url.includes("/passenger/auth/sessions/current")) return Promise.resolve({ ok: false });
+      if (url.includes("/trips/search")) return Promise.resolve({ ok: true, json: async () => [tripA, tripB] });
+      if (url.includes("/trips/trip-a/seats")) {
+        firstSeatSignal = init?.signal ?? undefined;
+        return firstSeats;
+      }
+      if (url.includes("/trips/trip-b/seats")) return Promise.resolve({ ok: true, json: async () => [
         { trip_seat_id: "seat-b1", seat_code: "B1", available: true },
       ] });
+      return Promise.resolve({ ok: false });
+    });
     vi.stubGlobal("fetch", fetchMock);
     render(<App />);
     await waitFor(() => expect(screen.getAllByRole("option", { name: "Wolaita Sodo" }).length).toBeGreaterThan(0));
@@ -115,7 +131,7 @@ describe("passenger trip search shell", () => {
     fireEvent.click(chooseButtons[0]);
     fireEvent.click(chooseButtons[1]);
     await waitFor(() => expect(screen.getByRole("button", { name: "B1" })).toBeTruthy());
-    expect((fetchMock.mock.calls[2][1] as RequestInit).signal?.aborted).toBe(true);
+    expect(firstSeatSignal?.aborted).toBe(true);
     resolveFirstSeats({ ok: true, json: async () => [
       { trip_seat_id: "seat-a1", seat_code: "A1", available: true },
     ] });
@@ -145,10 +161,14 @@ describe("passenger trip search shell", () => {
       subject: "Synthetic support", message: "Synthetic test support message",
       status: "open", resolution_code: null, resolution_note: null,
     }];
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce({ ok: true, json: async () => locations })
-      .mockResolvedValueOnce({ ok: true, json: async () => booking })
-      .mockResolvedValueOnce({ ok: true, json: async () => cases });
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/catalog/locations")) return Promise.resolve({ ok: true, json: async () => locations });
+      if (url.includes("/bookings/booking-restore-1/support-cases")) return Promise.resolve({ ok: true, json: async () => cases });
+      if (url.includes("/bookings/booking-restore-1")) return Promise.resolve({ ok: true, json: async () => booking });
+      if (url.includes("/passenger/auth/sessions/current")) return Promise.resolve({ ok: false });
+      return Promise.resolve({ ok: false });
+    });
     vi.stubGlobal("fetch", fetchMock);
     render(<App />);
     await waitFor(() => expect(screen.getByText("SYN-RESERVATION")).toBeTruthy());
