@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+export ANDROID_HOME="$SDK_ROOT"
+export ANDROID_SDK_ROOT="$SDK_ROOT"
+export ANDROID_I_WANT_MY_TCG=yes
+export PATH="$SDK_ROOT/platform-tools:$SDK_ROOT/emulator:$SDK_ROOT/cmdline-tools/latest/bin:$PATH"
+
+ARTIFACT_DIR="artifacts/android-smoke"
+mkdir -p "$ARTIFACT_DIR"
+EMULATOR_LOG="$ARTIFACT_DIR/emulator.log"
+LOGCAT_LOG="$ARTIFACT_DIR/logcat-on-failure.txt"
+AVD_NAME="maalenex-ci-api35"
+DEVICE="emulator-5554"
+EMULATOR_PID=""
+
+collect_diagnostics() {
+  set +e
+  if adb devices | grep -q "^$DEVICE[[:space:]]"; then
+    adb -s "$DEVICE" logcat -b all -d -v threadtime > "$LOGCAT_LOG" 2>&1
+    adb -s "$DEVICE" shell getprop > "$ARTIFACT_DIR/device-properties.txt" 2>&1
+    adb -s "$DEVICE" shell dumpsys activity services > "$ARTIFACT_DIR/activity-services.txt" 2>&1
+  fi
+}
+
+cleanup() {
+  status=$?
+  if [[ "$status" -ne 0 ]]; then
+    collect_diagnostics
+  fi
+  if [[ -n "$EMULATOR_PID" ]]; then
+    adb -s "$DEVICE" emu kill >/dev/null 2>&1 || true
+    kill "$EMULATOR_PID" >/dev/null 2>&1 || true
+    wait "$EMULATOR_PID" 2>/dev/null || true
+  fi
+  exit "$status"
+}
+trap cleanup EXIT
+
+SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort | tail -n 1)"
+AVDMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name avdmanager | sort | tail -n 1)"
+test -n "$SDKMANAGER" && test -n "$AVDMANAGER"
+"$SDKMANAGER" "system-images;android-35;google_apis;x86_64" "platform-tools" "emulator"
+echo "no" | "$AVDMANAGER" create avd --force --name "$AVD_NAME" --package "system-images;android-35;google_apis;x86_64" --device "pixel_2"
+
+# GitHub-hosted Linux runners have no KVM. Explicit TCG is required by recent
+# emulator releases. Launch directly so the upstream action's immediate
+# post-boot keyevent does not race Android system-service initialization.
+emulator -avd "$AVD_NAME" -port 5554 -no-window -gpu swiftshader_indirect \
+  -no-snapshot -noaudio -no-boot-anim -camera-back none -accel off \
+  > "$EMULATOR_LOG" 2>&1 &
+EMULATOR_PID=$!
+adb start-server
+timeout 120 adb -s "$DEVICE" wait-for-device
+
+booted=false
+for attempt in $(seq 1 900); do
+  if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
+    echo "FAIL: emulator process exited before Android completed boot"
+    tail -n 160 "$EMULATOR_LOG"
+    exit 1
+  fi
+  boot="$(adb -s "$DEVICE" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+  if [[ "$boot" == "1" ]]; then
+    booted=true
+    break
+  fi
+  sleep 1
+done
+if [[ "$booted" != "true" ]]; then
+  echo "FAIL: Android did not complete boot within 900 seconds"
+  tail -n 160 "$EMULATOR_LOG"
+  exit 1
+fi
+
+# Wait for package manager/system services, not just the boot property.
+services_ready=false
+for attempt in $(seq 1 120); do
+  if adb -s "$DEVICE" shell cmd package list packages >/dev/null 2>&1; then
+    services_ready=true
+    break
+  fi
+  sleep 2
+done
+if [[ "$services_ready" != "true" ]]; then
+  echo "FAIL: Android package manager did not become responsive after boot"
+  exit 1
+fi
+
+export ANDROID_SERIAL="$DEVICE"
+bash .github/scripts/android-emulator-smoke.sh
