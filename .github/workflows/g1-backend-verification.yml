@@ -62,18 +62,6 @@ jobs:
           cache-dependency-path: backend/pyproject.toml
       - name: Install backend and test dependencies
         run: python -m pip install --upgrade pip && python -m pip install -e ".[dev]"
-      - name: Export reviewed-safe Ruff autofix patch
-        run: |
-          python -m ruff check --fix --exit-zero app tests migrations
-          git diff --binary -- app tests migrations > /tmp/ruff-safe-fixes.patch
-          test -s /tmp/ruff-safe-fixes.patch
-      - name: Upload Ruff autofix patch for source reconciliation
-        uses: actions/upload-artifact@v4
-        with:
-          name: ruff-safe-fixes
-          path: /tmp/ruff-safe-fixes.patch
-          if-no-files-found: error
-          retention-days: 2
       - name: Ruff
         run: python -m ruff check app tests migrations
       - name: Apply schema through canonical PostGIS baseline
