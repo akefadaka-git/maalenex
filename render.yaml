@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: maalenex-api-staging
+    runtime: docker
+    plan: free
+    region: oregon
+    dockerContext: ./backend
+    dockerfilePath: ./backend/Dockerfile
+    healthCheckPath: /api/v1/health
+    autoDeploy: false
+    startCommand: alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-10000}
+    envVars:
+      - key: APP_NAME
+        value: MaaleNex Moto Staging
+      - key: APP_ENV
+        value: staging
+      - key: API_PREFIX
+        value: /api/v1
+      - key: SYNTHETIC_DATA_ONLY
+        value: "true"
+      - key: SECURE_COOKIES
+        value: "true"
+      - key: DATABASE_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
