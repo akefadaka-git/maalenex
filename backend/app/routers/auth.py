@@ -1,3 +1,4 @@
+# ruff: noqa: B008
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field, SecretStr
 from sqlalchemy import func, select
