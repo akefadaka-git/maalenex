@@ -13,8 +13,7 @@ def staging_settings(**overrides: object) -> Settings:
         "app_env": "staging",
         "database_url": (
             "postgresql+psycopg://staging_user:staging_password@"
-            "dpg-example-a.oregon-postgres.render.com:5432/"
-            "maalenex_staging?sslmode=require"
+            "dpg-example-a:5432/maalenex_staging?sslmode=require"
         ),
         "cors_origins": "https://staging.example.com",
         "synthetic_data_only": True,
@@ -77,7 +76,7 @@ def test_non_development_database_name_is_rejected() -> None:
         )
 
 
-def test_valid_render_staging_settings_are_accepted() -> None:
+def test_valid_render_internal_staging_settings_are_accepted() -> None:
     config = staging_settings()
     assert config.app_env == "staging"
     assert config.synthetic_data_only is True
@@ -85,13 +84,23 @@ def test_valid_render_staging_settings_are_accepted() -> None:
     assert config.database_url.startswith("postgresql+psycopg://")
 
 
+def test_valid_render_external_staging_settings_are_accepted() -> None:
+    config = staging_settings(
+        database_url=(
+            "postgresql+psycopg://u:p@dpg-example-a.oregon-postgres.render.com:5432/"
+            "maalenex_staging?sslmode=require"
+        )
+    )
+    assert config.app_env == "staging"
+
+
 @pytest.mark.parametrize(
     "overrides",
     [
         {"database_url": "postgresql+psycopg://u:p@localhost:5432/maalenex_staging?sslmode=require"},
         {"database_url": "postgresql+psycopg://u:p@db.example.com:5432/maalenex_staging?sslmode=require"},
-        {"database_url": "postgresql+psycopg://u:p@dpg-example-a.oregon-postgres.render.com:5432/maalenex_dev?sslmode=require"},
-        {"database_url": "postgresql+psycopg://u:p@dpg-example-a.oregon-postgres.render.com:5432/maalenex_staging"},
+        {"database_url": "postgresql+psycopg://u:p@dpg-example-a:5432/maalenex_dev?sslmode=require"},
+        {"database_url": "postgresql+psycopg://u:p@dpg-example-a:5432/maalenex_staging"},
         {"cors_origins": "*"},
         {"cors_origins": "http://staging.example.com"},
         {"secure_cookies": False},
@@ -107,7 +116,7 @@ def test_staging_requires_credentials() -> None:
     with pytest.raises(ValidationError):
         staging_settings(
             database_url=(
-                "postgresql+psycopg://@dpg-example-a.oregon-postgres.render.com:5432/"
+                "postgresql+psycopg://@dpg-example-a:5432/"
                 "maalenex_staging?sslmode=require"
             )
         )
