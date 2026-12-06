@@ -3,8 +3,8 @@
 Revision ID: 0030_ledger_integrity
 Revises: 0029_geo_pub_expiry
 """
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 
 revision = "0030_ledger_integrity"
 down_revision = "0029_geo_pub_expiry"

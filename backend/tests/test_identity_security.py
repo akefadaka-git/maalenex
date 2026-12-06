@@ -1,9 +1,14 @@
+import pytest
 from pydantic import ValidationError
 
 from app.core.config import Settings, settings
-import pytest
+from app.domains.identity.security import (
+    hash_secret,
+    issue_opaque_token,
+    token_digest,
+    verify_secret,
+)
 
-from app.domains.identity.security import hash_secret, issue_opaque_token, token_digest, verify_secret
 
 def test_secret_hash_verifies_without_storing_plaintext():
     raw = "synthetic-test-password"

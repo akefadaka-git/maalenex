@@ -24,7 +24,10 @@ from app.routers.platform import router as platform_router
 app = FastAPI(
     title=settings.app_name,
     version="0.1.0",
-    description="Passenger MVP development API. Synthetic data only; payment, ticketing, boarding and production use are disabled.",
+    description=(
+        "Passenger and mobility API. Synthetic data only; real passenger data, "
+        "payment, ticketing, boarding and live operations are disabled."
+    ),
     openapi_url=f"{settings.api_prefix}/openapi.json",
     docs_url=f"{settings.api_prefix}/docs",
     redoc_url=None,
@@ -60,6 +63,6 @@ def root() -> dict[str, str | bool]:
     return {
         "name": settings.app_name,
         "environment": settings.app_env,
-        "status": "development",
+        "status": settings.app_env,
         "synthetic_data_only": settings.synthetic_data_only,
     }

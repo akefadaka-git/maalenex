@@ -1,8 +1,9 @@
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
-from fastapi.testclient import TestClient
 
+from app.core.config import settings
 from app.db.base import Base
 from app.db.session import get_db
 from app.domains.audit.models import AuditEvent
@@ -20,12 +21,12 @@ from app.domains.passengers.models import (
 )
 from app.main import app
 
-
 ANDROID_ORIGIN = "https://appassets.androidplatform.net"
 API_BASE = "https://api.example.invalid"
 
 
-def test_passenger_http_register_profile_logout_login_and_session_recovery():
+def test_passenger_http_register_profile_logout_login_and_session_recovery(monkeypatch):
+    monkeypatch.setattr(settings, "app_env", "staging")
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
@@ -55,12 +56,23 @@ def test_passenger_http_register_profile_logout_login_and_session_recovery():
     try:
         with TestClient(app, base_url=API_BASE) as client:
             headers = {"Origin": ANDROID_ORIGIN}
+            rejected_real_identity = client.post(
+                "/api/v1/passenger/auth/register",
+                headers=headers,
+                json={
+                    "login_identifier": "rider@realmail.com",
+                    "display_name": "[SYNTHETIC] Test Rider",
+                    "password": "synthetic-passphrase",
+                },
+            )
+            assert rejected_real_identity.status_code == 422
+
             registered = client.post(
                 "/api/v1/passenger/auth/register",
                 headers=headers,
                 json={
                     "login_identifier": "android-rider@example.test",
-                    "display_name": "Android Rider",
+                    "display_name": "[SYNTHETIC] Android Rider",
                     "password": "synthetic-passphrase",
                 },
             )
@@ -74,22 +86,29 @@ def test_passenger_http_register_profile_logout_login_and_session_recovery():
 
             current = client.get("/api/v1/passenger/auth/sessions/current", headers=headers)
             assert current.status_code == 200, current.text
-            assert current.json()["display_name"] == "Android Rider"
+            assert current.json()["display_name"] == "[SYNTHETIC] Android Rider"
 
             csrf = client.cookies.get("mnm_passenger_csrf")
             assert csrf
+            rejected_profile = client.patch(
+                "/api/v1/passenger/auth/profile",
+                headers={**headers, "X-CSRF-Token": csrf},
+                json={"display_name": "Real Person"},
+            )
+            assert rejected_profile.status_code == 422
+
             updated = client.patch(
                 "/api/v1/passenger/auth/profile",
                 headers={**headers, "X-CSRF-Token": csrf},
-                json={"display_name": "Android Rider Updated"},
+                json={"display_name": "[SYNTHETIC] Android Rider Updated"},
             )
             assert updated.status_code == 200, updated.text
-            assert updated.json()["display_name"] == "Android Rider Updated"
+            assert updated.json()["display_name"] == "[SYNTHETIC] Android Rider Updated"
 
             rejected = client.patch(
                 "/api/v1/passenger/auth/profile",
                 headers={**headers, "X-CSRF-Token": "invalid-token"},
-                json={"display_name": "Should Not Apply"},
+                json={"display_name": "[SYNTHETIC] Should Not Apply"},
             )
             assert rejected.status_code == 403
 
@@ -112,7 +131,7 @@ def test_passenger_http_register_profile_logout_login_and_session_recovery():
             assert login.status_code == 200, login.text
             restored = client.get("/api/v1/passenger/auth/sessions/current", headers=headers)
             assert restored.status_code == 200, restored.text
-            assert restored.json()["display_name"] == "Android Rider Updated"
+            assert restored.json()["display_name"] == "[SYNTHETIC] Android Rider Updated"
     finally:
         app.dependency_overrides.pop(get_db, None)
         engine.dispose()

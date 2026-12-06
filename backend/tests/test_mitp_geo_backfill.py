@@ -5,7 +5,6 @@ from sqlalchemy import create_engine, text
 
 from app.core.config import settings
 
-
 pytestmark = pytest.mark.skipif(
     os.environ.get("RUN_MITP_BACKFILL_INTEGRATION") != "1",
     reason="Requires synthetic legacy rows and the completed Alembic backfill.",
