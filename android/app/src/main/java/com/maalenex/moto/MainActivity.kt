@@ -43,9 +43,11 @@ class MainActivity : Activity() {
     private var savedZoomRestoreAttempted = false
     private var pendingGeolocationOrigin: String? = null
     private var pendingGeolocationCallback: GeolocationPermissions.Callback? = null
+    private var rendererRecoveryAttempts = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        rendererRecoveryAttempts = savedInstanceState?.getInt(KEY_RENDERER_RECOVERY_ATTEMPTS, 0) ?: 0
         rootContainer = FrameLayout(this).apply { setBackgroundColor(Color.rgb(7, 26, 28)) }
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
@@ -173,7 +175,19 @@ class MainActivity : Activity() {
                         TAG,
                         "WEBVIEW_RENDERER_GONE didCrash=${detail.didCrash()} priorityAtExit=${detail.rendererPriorityAtExit()}"
                     )
-                    hideSplashOverlay()
+                    if (rendererRecoveryAttempts < MAX_RENDERER_RECOVERY_ATTEMPTS) {
+                        rendererRecoveryAttempts += 1
+                        android.util.Log.w(TAG, "WEBVIEW_RENDERER_RECOVERY attempt=$rendererRecoveryAttempts")
+                        // A renderer process is no longer usable after this callback.
+                        // Recreate the Activity once so a fresh WebView process reloads
+                        // the packaged app instead of leaving the user on a dead surface.
+                        view.post {
+                            if (!isFinishing && !isDestroyed) recreate()
+                        }
+                    } else {
+                        android.util.Log.e(TAG, "WEBVIEW_RENDERER_RECOVERY_EXHAUSTED")
+                        hideSplashOverlay()
+                    }
                     return true
                 }
 
@@ -509,6 +523,11 @@ class MainActivity : Activity() {
         if (webView.canGoBack()) webView.goBack() else super.onBackPressed()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putInt(KEY_RENDERER_RECOVERY_ATTEMPTS, rendererRecoveryAttempts)
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onDestroy() {
         pendingGeolocationCallback?.invoke(pendingGeolocationOrigin, false, false)
         pendingGeolocationCallback = null
@@ -527,6 +546,8 @@ class MainActivity : Activity() {
         const val SPLASH_MAX_WAIT_MS = 12000L
         const val SPLASH_CHECK_INTERVAL_MS = 100L
         const val SPLASH_MAX_CHECKS = 40
+        const val MAX_RENDERER_RECOVERY_ATTEMPTS = 1
+        const val KEY_RENDERER_RECOVERY_ATTEMPTS = "webview_renderer_recovery_attempts"
         const val APP_ENTRY_URL = "https://appassets.androidplatform.net/assets/www/index.html"
         const val ZOOM_PREFERENCES = "webview_preferences"
         const val KEY_SAVED_WEBVIEW_SCALE = "saved_scale"
