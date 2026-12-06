@@ -28,9 +28,21 @@ adb_cmd shell am start -n "$ACTIVITY"
 ready=false
 for attempt in $(seq 1 60); do
   adb_cmd logcat -b all -d -v brief > "$LOG_FILE" 2>/dev/null || true
-  if grep -F "WEBVIEW_RENDERER_GONE" "$LOG_FILE" >/dev/null; then
-    echo "FAIL: Android WebView renderer exited before the packaged document probe"
-    grep -F "WEBVIEW_RENDERER_GONE" "$LOG_FILE" | tail -n 5
+  if grep -F "WEBVIEW_RENDERER_RECOVERY_EXHAUSTED" "$LOG_FILE" >/dev/null; then
+    echo "FAIL: Android WebView renderer recovery budget was exhausted"
+    grep -F "WEBVIEW_RENDERER_" "$LOG_FILE" | tail -n 10
+    exit 1
+  fi
+  renderer_exits="$(grep -c "WEBVIEW_RENDERER_GONE" "$LOG_FILE" || true)"
+  renderer_recoveries="$(grep -c "WEBVIEW_RENDERER_RECOVERY attempt=" "$LOG_FILE" || true)"
+  if [[ "$renderer_exits" -gt 1 || "$renderer_recoveries" -gt 1 ]]; then
+    echo "FAIL: Android WebView renderer exceeded its single-recovery budget"
+    grep -F "WEBVIEW_RENDERER_" "$LOG_FILE" | tail -n 10
+    exit 1
+  fi
+  if [[ "$renderer_exits" -gt 0 && "$renderer_recoveries" -eq 0 ]]; then
+    echo "FAIL: Android WebView renderer exited without a recovery action"
+    grep -F "WEBVIEW_RENDERER_" "$LOG_FILE" | tail -n 10
     exit 1
   fi
   if grep -F "WEBVIEW_PAGE_FINISHED" "$LOG_FILE" | grep -F "appassets.androidplatform.net/assets/www/index.html" >/dev/null &&
