@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.synthetic_data import require_synthetic_write
 from app.db.session import get_db
 from app.domains.bookings.access import (
     BookingAccessError, BookingAccessRateLimited, create_access_challenge,
@@ -95,6 +96,10 @@ def create_booking_hold(
     payload: CreateHoldRequest, request: Request, db: Session = Depends(get_db),
     idempotency_key: str = Header(alias="Idempotency-Key", min_length=8, max_length=128),
 ) -> dict:
+    require_synthetic_write(
+        names=(payload.booking_contact_name, *(item.name for item in payload.passengers)),
+        identifiers=(payload.booking_contact_phone,),
+    )
     try:
         enforce_guest_access_rate_limit(db, client_ip=_client_ip(request))
         booking = create_seat_hold(
@@ -307,6 +312,7 @@ def create_guest_support_case(
         header_token=request.headers.get("X-CSRF-Token"),
     ):
         raise HTTPException(status_code=403, detail="Booking support authorization failed.")
+    require_synthetic_write(text_fields=(payload.subject, payload.message))
     booking = db.get(Booking, booking_id)
     if booking is None:
         raise HTTPException(status_code=404, detail="Booking not found.")
