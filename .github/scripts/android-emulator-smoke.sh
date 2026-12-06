@@ -28,6 +28,11 @@ adb_cmd shell am start -n "$ACTIVITY"
 ready=false
 for attempt in $(seq 1 60); do
   adb_cmd logcat -b all -d -v brief > "$LOG_FILE" 2>/dev/null || true
+  if grep -F "WEBVIEW_RENDERER_GONE" "$LOG_FILE" >/dev/null; then
+    echo "FAIL: Android WebView renderer exited before the packaged document probe"
+    grep -F "WEBVIEW_RENDERER_GONE" "$LOG_FILE" | tail -n 5
+    exit 1
+  fi
   if grep -F "WEBVIEW_PAGE_FINISHED" "$LOG_FILE" | grep -F "appassets.androidplatform.net/assets/www/index.html" >/dev/null &&
      grep -F "WEBVIEW_JS_PROBE_JSON" "$LOG_FILE" >/dev/null; then
     ready=true
