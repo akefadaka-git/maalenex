@@ -18,6 +18,7 @@ from app.domains.passengers.models import (
     PassengerLoginAttempt,
     PassengerSession,
 )
+from app.core.config import settings
 from app.main import app
 
 
@@ -25,7 +26,8 @@ ANDROID_ORIGIN = "https://appassets.androidplatform.net"
 API_BASE = "https://api.example.invalid"
 
 
-def test_passenger_http_register_profile_logout_login_and_session_recovery():
+def test_passenger_http_register_profile_logout_login_and_session_recovery(monkeypatch):
+    monkeypatch.setattr(settings, "app_env", "staging")
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
