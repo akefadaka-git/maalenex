@@ -1,3 +1,4 @@
+# ruff: noqa: B008
 from io import BytesIO
 from typing import Literal
 from secrets import token_urlsafe
