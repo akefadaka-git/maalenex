@@ -86,14 +86,17 @@ class Settings(BaseSettings):
             if database.database != "maalenex_dev":
                 raise ValueError("Development/test database name must be maalenex_dev.")
         else:
-            if not database.host or database.host in {"localhost", "127.0.0.1", "::1"}:
-                raise ValueError("Staging requires a remote managed PostgreSQL host.")
-            if not database.host.endswith(".render.com"):
+            host = database.host or ""
+            render_external_host = host.endswith(".render.com")
+            render_internal_host = host.startswith("dpg-") and all(
+                character.isalnum() or character == "-" for character in host
+            )
+            if not (render_external_host or render_internal_host):
                 raise ValueError("Staging database host must be a Render PostgreSQL endpoint.")
             if database.database != "maalenex_staging":
                 raise ValueError("Staging database name must be maalenex_staging.")
-            if database.query.get("sslmode") not in {"require", "verify-ca", "verify-full"}:
-                raise ValueError("Staging database connections must require TLS via sslmode.")
+            if database.query.get("sslmode") != "require":
+                raise ValueError("Staging database connections must set sslmode=require.")
             if not database.username or not database.password:
                 raise ValueError("Staging database credentials must be supplied through secrets.")
             origins = self.allowed_origins
