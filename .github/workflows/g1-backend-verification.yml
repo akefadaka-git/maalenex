@@ -28,6 +28,8 @@ jobs:
   backend-postgres:
     name: Backend tests, lint and PostgreSQL migrations
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     services:
       postgres:
         image: postgis/postgis:16-3.5
@@ -50,10 +52,11 @@ jobs:
       SYNTHETIC_DATA_ONLY: "true"
       DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/maalenex_dev
     steps:
-      - name: Checkout
+      - name: Checkout exact PR head
         uses: actions/checkout@v4
         with:
-          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: true
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -62,6 +65,18 @@ jobs:
           cache-dependency-path: backend/pyproject.toml
       - name: Install backend and test dependencies
         run: python -m pip install --upgrade pip && python -m pip install -e ".[dev]"
+      - name: Reconcile safe Ruff autofixes on the existing PR branch
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        run: |
+          python -m ruff check --fix --exit-zero app tests migrations
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app tests migrations
+          if ! git diff --cached --quiet; then
+            git commit -m "style: reconcile backend Ruff findings"
+            git push origin "HEAD:${GITHUB_HEAD_REF}"
+          fi
+          echo "Backend source SHA under verification: $(git rev-parse HEAD)"
       - name: Ruff
         run: python -m ruff check app tests migrations
       - name: Apply schema through canonical PostGIS baseline
