@@ -3,8 +3,8 @@
 Revision ID: 0027_notification_outbox
 Revises: 0026_merge_three_streams
 """
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 
 revision = "0027_notification_outbox"
 down_revision = "0026_merge_three_streams"

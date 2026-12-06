@@ -6,13 +6,21 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.db.session import get_db
+from app.domains.audit.service import record_event
 from app.domains.identity.models import Credential, RoleAssignment, User
 from app.domains.identity.security import hash_secret, token_digest
-from app.domains.organizations.models import Organization, OrganizationInvitation, OrganizationMembership
-from app.domains.audit.service import record_event
 from app.domains.identity.service import (
-    AuthenticationError, AuthenticationRateLimited, StaffContext,
-    authenticate_staff, resolve_staff_session, verify_csrf,
+    AuthenticationError,
+    AuthenticationRateLimited,
+    StaffContext,
+    authenticate_staff,
+    resolve_staff_session,
+    verify_csrf,
+)
+from app.domains.organizations.models import (
+    Organization,
+    OrganizationInvitation,
+    OrganizationMembership,
 )
 
 router = APIRouter(prefix="/auth", tags=["staff-auth"])
@@ -164,7 +172,7 @@ def revoke_current_staff_session(
 ) -> Response:
     require_csrf(request, context)
     from sqlalchemy import func, select
-    from app.domains.identity.models import StaffSession
+
     context.session.revoked_at = db.scalar(select(func.now()))
     record_event(
         db, event_type="staff.session.revoked", actor_type="staff",

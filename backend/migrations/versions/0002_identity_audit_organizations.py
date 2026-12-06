@@ -3,8 +3,8 @@
 Revision ID: 0002_identity_audit_orgs
 Revises: 0001_g1_foundation
 """
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision = "0002_identity_audit_orgs"

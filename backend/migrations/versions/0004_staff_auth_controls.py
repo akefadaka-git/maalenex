@@ -3,8 +3,8 @@
 Revision ID: 0004_staff_auth_controls
 Revises: 0003_passenger_domains
 """
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 
 revision = "0004_staff_auth_controls"
 down_revision = "0003_passenger_domains"

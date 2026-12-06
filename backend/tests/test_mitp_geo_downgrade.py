@@ -5,7 +5,6 @@ from sqlalchemy import create_engine, text
 
 from app.core.config import settings
 
-
 pytestmark = pytest.mark.skipif(
     os.environ.get("RUN_MITP_BACKFILL_DOWNGRADE") != "1",
     reason="Requires the seeded CI database after downgrading only A3.3.",

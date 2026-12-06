@@ -1,8 +1,9 @@
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
-from fastapi.testclient import TestClient
 
+from app.core.config import settings
 from app.db.base import Base
 from app.db.session import get_db
 from app.domains.audit.models import AuditEvent
@@ -18,9 +19,7 @@ from app.domains.passengers.models import (
     PassengerLoginAttempt,
     PassengerSession,
 )
-from app.core.config import settings
 from app.main import app
-
 
 ANDROID_ORIGIN = "https://appassets.androidplatform.net"
 API_BASE = "https://api.example.invalid"

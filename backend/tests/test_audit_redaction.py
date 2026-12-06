@@ -1,5 +1,6 @@
 from app.domains.audit.service import redact_metadata
 
+
 def test_audit_metadata_redacts_sensitive_keys_recursively():
     result = redact_metadata({
         "action": "booking.created",

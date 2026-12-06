@@ -1,6 +1,6 @@
-from datetime import timedelta
 import hashlib
 import json
+from datetime import timedelta
 from secrets import token_urlsafe
 from uuid import UUID, uuid4
 
@@ -10,8 +10,14 @@ from sqlalchemy.orm import Session
 
 from app.domains.audit.service import record_event
 from app.domains.bookings.models import (
-    Booking, BookingContact, BookingFareSnapshot, BookingPassenger,
-    IdempotencyRecord, Passenger, SeatAllocation, SeatHold,
+    Booking,
+    BookingContact,
+    BookingFareSnapshot,
+    BookingPassenger,
+    IdempotencyRecord,
+    Passenger,
+    SeatAllocation,
+    SeatHold,
 )
 from app.domains.fares.models import Fare, FareVersion
 from app.domains.reservations.models import ReservationReference

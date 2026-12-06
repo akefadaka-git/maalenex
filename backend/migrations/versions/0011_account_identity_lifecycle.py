@@ -3,8 +3,8 @@
 Revision ID: 0011_account_identity_lifecycle
 Revises: 0010_accounts_trust
 """
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision = "0011_account_identity_lifecycle"
