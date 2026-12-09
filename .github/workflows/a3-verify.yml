@@ -9,6 +9,9 @@ on:
       - feat/passenger-ux-resilience
       - ci/main-branch-verification
       - feat/maalenex-render-staging
+  pull_request:
+    branches:
+      - main
 
 permissions:
   contents: read
