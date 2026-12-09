@@ -93,8 +93,10 @@ class Settings(BaseSettings):
             )
             if not (render_external_host or render_internal_host):
                 raise ValueError("Staging database host must be a Render PostgreSQL endpoint.")
-            if database.database != "maalenex_staging":
-                raise ValueError("Staging database name must be maalenex_staging.")
+            if database.database not in {"maalenex_staging", "maalenex_staging_db"}:
+                raise ValueError(
+                    "Staging database name must be maalenex_staging or maalenex_staging_db."
+                )
             if database.query.get("sslmode") != "require":
                 raise ValueError("Staging database connections must set sslmode=require.")
             if not database.username or not database.password:
