@@ -80,6 +80,14 @@ jobs:
         run: npm install --global npm@10.8.2
       - name: Generate and validate the dependency lockfile
         run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Upload npm diagnostic log on dependency resolution failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: maalenex-npm-resolution-diagnostics
+          path: ~/.npm/_logs/*debug-0.log
+          if-no-files-found: warn
+          retention-days: 7
       - name: Preserve generated lockfile for repository commit
         uses: actions/upload-artifact@v4
         with:
