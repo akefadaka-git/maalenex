@@ -83,7 +83,7 @@ jobs:
       - name: Verify dependencies and build Android app (bounded Maven Central 429 retries)
         working-directory: android
         shell: bash
-        run: bash .github/scripts/gradle-retry.sh
+        run: bash ../.github/scripts/gradle-retry.sh
       - name: Upload Gradle dependency-resolution log
         if: always()
         uses: actions/upload-artifact@v4
