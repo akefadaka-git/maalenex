@@ -8,7 +8,9 @@ services:
     dockerfilePath: ./backend/Dockerfile
     healthCheckPath: /api/v1/health
     autoDeploy: false
-    dockerCommand: sh -c 'alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT'
+    # Startup and Alembic migration command are defined in backend/Dockerfile.
+    # Do not override Docker CMD here: Render's previous nested shell command
+    # was interpreted as a single executable and exited with status 127.
     envVars:
       - key: APP_NAME
         value: MaaleNex Moto Staging
