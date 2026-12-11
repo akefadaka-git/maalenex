@@ -136,3 +136,46 @@ jobs:
       - name: Build Render Docker image
         working-directory: .
         run: docker build --file backend/Dockerfile --tag maalenex-api-staging:ci backend
+
+      - name: Smoke-test Docker startup and API health against disposable PostGIS
+        working-directory: .
+        run: |
+          docker run --detach --name maalenex-api-staging-smoke --network host \
+            --env APP_ENV=test \
+            --env SYNTHETIC_DATA_ONLY=true \
+            --env DATABASE_URL=postgresql+psycopg://postgres:postgres@127.0.0.1:5432/maalenex_dev \
+            --env PORT=10000 \
+            maalenex-api-staging:ci
+          cleanup() {
+            docker logs maalenex-api-staging-smoke || true
+            docker rm -f maalenex-api-staging-smoke >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:10000/api/v1/health > /tmp/maalenex-health.json; then
+              curl --fail --silent http://127.0.0.1:10000/ > /tmp/maalenex-root.json
+              python - <<'PY'
+          import json
+          from pathlib import Path
+
+          health = json.loads(Path("/tmp/maalenex-health.json").read_text())
+          root = json.loads(Path("/tmp/maalenex-root.json").read_text())
+          assert health == {"status": "ok", "mode": "synthetic-test"}, health
+          assert root["environment"] == "test", root
+          assert root["synthetic_data_only"] is True, root
+          print("PASS: Docker CMD applied migrations and served synthetic API health")
+          PY
+              exit 0
+            fi
+            if [ "$(docker inspect -f '{{.State.Running}}' maalenex-api-staging-smoke 2>/dev/null || true)" != "true" ]; then
+              docker logs maalenex-api-staging-smoke || true
+              echo "Docker image exited before the health endpoint became ready." >&2
+              exit 1
+            fi
+            sleep 2
+          done
+
+          docker logs maalenex-api-staging-smoke || true
+          echo "Docker image did not become healthy within 60 seconds." >&2
+          exit 1
