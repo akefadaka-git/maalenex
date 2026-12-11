@@ -34,14 +34,14 @@ def _client() -> Any:
     if settings.object_storage_provider != "s3_compatible":
         raise StorageNotConfigured("Only the generic S3-compatible adapter is supported.")
     if not all((
-        settings.object_storage_endpoint_url,
+        settings.object_storage_endpoint,
         settings.object_storage_bucket,
-        settings.object_storage_access_key_id,
-        settings.object_storage_secret_access_key,
+        settings.object_storage_access_key,
+        settings.object_storage_secret_key,
     )):
         raise StorageNotConfigured("S3-compatible runtime configuration is incomplete.")
 
-    parsed = urlparse(settings.object_storage_endpoint_url)
+    parsed = urlparse(settings.object_storage_endpoint)
     host = (parsed.hostname or "").lower()
     local_endpoint = host in {"localhost", "127.0.0.1", "::1"}
     if not (local_endpoint and parsed.scheme == "http") and not (parsed.scheme == "https" and host):
@@ -52,10 +52,10 @@ def _client() -> Any:
 
     return boto3.client(
         "s3",
-        endpoint_url=settings.object_storage_endpoint_url,
-        region_name="us-east-1",
-        aws_access_key_id=settings.object_storage_access_key_id,
-        aws_secret_access_key=settings.object_storage_secret_access_key,
+        endpoint_url=settings.object_storage_endpoint,
+        region_name=settings.object_storage_region,
+        aws_access_key_id=settings.object_storage_access_key,
+        aws_secret_access_key=settings.object_storage_secret_key,
         config=Config(signature_version="s3v4", s3={"addressing_style": "path"}),
     )
 
