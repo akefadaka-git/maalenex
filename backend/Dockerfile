@@ -16,4 +16,7 @@ RUN python -m pip install --upgrade pip \
 
 EXPOSE 10000
 
-CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-10000}"]
+# Keep migration and server startup in the image's exec-form CMD. Render's
+# dockerCommand override previously nested shell quoting and treated the whole
+# command as one executable (exit 127). Fail closed if staging migrations fail.
+CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-10000}"]
