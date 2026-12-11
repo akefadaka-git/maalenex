@@ -210,10 +210,16 @@ def test_s3_client_uses_declared_environment_settings(monkeypatch):
     monkeypatch.setattr(boto3, "client", fake_client)
     monkeypatch.setattr(object_storage.settings, "object_storage_enabled", True)
     monkeypatch.setattr(object_storage.settings, "object_storage_provider", "s3_compatible")
-    monkeypatch.setattr(object_storage.settings, "object_storage_endpoint", "https://storage.example.test")
+    monkeypatch.setattr(
+        object_storage.settings, "object_storage_endpoint", "https://storage.example.test"
+    )
     monkeypatch.setattr(object_storage.settings, "object_storage_bucket", "synthetic-private")
-    monkeypatch.setattr(object_storage.settings, "object_storage_access_key", "synthetic-access-key")
-    monkeypatch.setattr(object_storage.settings, "object_storage_secret_key", "synthetic-secret-key")
+    monkeypatch.setattr(
+        object_storage.settings, "object_storage_access_key", "synthetic-access-key"
+    )
+    monkeypatch.setattr(
+        object_storage.settings, "object_storage_secret_key", "synthetic-secret-key"
+    )
     monkeypatch.setattr(object_storage.settings, "object_storage_region", "eu-central-1")
 
     object_storage._client()
