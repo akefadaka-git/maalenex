@@ -9,6 +9,7 @@ on:
       - "backend/**"
       - ".github/scripts/android-emulator-smoke.sh"
       - ".github/scripts/android-emulator-ci.sh"
+      - ".github/scripts/gradle-retry.sh"
       - ".github/scripts/verify-android-web-csp.py"
       - ".github/workflows/android-shell-verification.yml"
 
@@ -79,9 +80,18 @@ jobs:
         with:
           gradle-version: "9.9.1"
           develocity-injection-enabled: false
-      - name: Verify dependencies and build Android app
+      - name: Verify dependencies and build Android app (bounded Maven Central 429 retries)
         working-directory: android
-        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
+        shell: bash
+        run: bash .github/scripts/gradle-retry.sh
+      - name: Upload Gradle dependency-resolution log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: maalenex-android-gradle-resolution-log
+          path: ${{ runner.temp }}/maalenex-gradle-resolution.log
+          if-no-files-found: warn
+          retention-days: 14
       - name: Upload Android unit-test reports
         if: always()
         uses: actions/upload-artifact@v4
