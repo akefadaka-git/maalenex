@@ -4,6 +4,7 @@ Revision ID: 0003_passenger_domains
 Revises: 0002_identity_audit_orgs
 """
 from alembic import op
+
 revision = "0003_passenger_domains"
 down_revision = "0002_identity_audit_orgs"
 branch_labels = None

@@ -3,8 +3,8 @@
 Revision ID: 0006_guest_access_rate_limits
 Revises: 0005_booking_access_challenges
 """
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 
 revision = "0006_guest_access_rate_limits"
 down_revision = "0005_booking_access_challenges"

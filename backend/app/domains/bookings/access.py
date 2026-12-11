@@ -1,6 +1,6 @@
-from datetime import timedelta
 import hashlib
 import hmac
+from datetime import timedelta
 from secrets import randbelow
 from uuid import UUID
 
@@ -10,11 +10,18 @@ from sqlalchemy.orm import Session
 
 from app.domains.audit.service import record_event
 from app.domains.bookings.models import (
-    Booking, BookingAccessChallenge, BookingContact,
+    Booking,
+    BookingAccessChallenge,
+    BookingContact,
     GuestAccessRateLimit,
 )
+from app.domains.identity.security import (
+    hash_secret,
+    issue_opaque_token,
+    token_digest,
+    verify_secret,
+)
 from app.domains.reservations.models import BookingAccessGrant
-from app.domains.identity.security import hash_secret, issue_opaque_token, token_digest, verify_secret
 
 
 class BookingAccessError(Exception):

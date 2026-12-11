@@ -6,7 +6,6 @@ from sqlalchemy import create_engine, text
 
 from app.core.config import settings
 
-
 pytestmark = pytest.mark.skipif(
     os.getenv("RUN_GEO_PUBLIC_VIEWS_INTEGRATION") != "1",
     reason="requires disposable PostGIS database with migrations applied",

@@ -5,11 +5,15 @@ from sqlalchemy.orm import Session
 
 from app.domains.audit.service import record_event
 from app.domains.bookings.models import (
-    Booking, BookingAccessChallenge, GuestAccessRateLimit, IdempotencyRecord,
-    SeatAllocation, SeatHold,
+    Booking,
+    BookingAccessChallenge,
+    GuestAccessRateLimit,
+    IdempotencyRecord,
+    SeatAllocation,
+    SeatHold,
 )
-from app.domains.reservations.models import BookingAccessGrant
 from app.domains.organizations.models import OrganizationInvitation
+from app.domains.reservations.models import BookingAccessGrant
 
 
 def expire_stale_holds(db: Session, *, batch_size: int = 500) -> int:

@@ -1,7 +1,10 @@
 from uuid import UUID, uuid4
+
 from sqlalchemy.orm import Session
-from app.domains.organizations.models import Organization, OrganizationMembership
+
 from app.domains.audit.service import record_event
+from app.domains.organizations.models import Organization, OrganizationMembership
+
 
 def create_candidate_operator(db: Session, *, display_name: str, actor_id: UUID) -> Organization:
     name = " ".join(display_name.split())

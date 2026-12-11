@@ -3,8 +3,8 @@
 Revision ID: 0017_passenger_map_geometry
 Revises: 0016_fleet_compliance
 """
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 
 revision = "0017_passenger_map_geometry"
 down_revision = "0016_fleet_compliance"
