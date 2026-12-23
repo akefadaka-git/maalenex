@@ -99,7 +99,7 @@ class EvidenceRetentionClassify(BaseModel):
 
 
 class EvidenceDpoSuspensionCreate(BaseModel):
-    suspension_reference: str = Field(min_length=5, max_length=120)
+    suspension_reference: str = Field(min_length=5, max_length=96)
     legal_basis: str = Field(min_length=10, max_length=500)
     review_due_at: datetime
 
