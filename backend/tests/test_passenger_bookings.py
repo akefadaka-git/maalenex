@@ -9,8 +9,17 @@ from sqlalchemy.pool import StaticPool
 
 from app.db.base import Base
 from app.domains.audit.models import AuditEvent
-from app.domains.bookings.access import BookingAccessError, BookingOwnershipConflict, claim_booking_from_challenge
-from app.domains.bookings.models import Booking, BookingAccessChallenge, BookingContact, GuestAccessRateLimit
+from app.domains.bookings.access import (
+    BookingAccessError,
+    BookingOwnershipConflict,
+    claim_booking_from_challenge,
+)
+from app.domains.bookings.models import (
+    Booking,
+    BookingAccessChallenge,
+    BookingContact,
+    GuestAccessRateLimit,
+)
 from app.domains.bookings.service import BookingConflict, claim_booking_for_passenger
 from app.domains.identity.security import hash_secret
 from app.domains.notifications.models import NotificationOutboxEvent
