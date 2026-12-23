@@ -635,6 +635,8 @@ def release_evidence_dpo_suspension(
         raise HTTPException(status_code=404, detail="Active DPO suspension not found.")
     if suspension.dpo_reviewed_at is None or suspension.dpo_reviewed_by is None:
         raise HTTPException(status_code=409, detail="Independent DPO review is required before release.")
+    if context.user.id in {suspension.issued_by, suspension.dpo_reviewed_by}:
+        raise HTTPException(status_code=409, detail="Suspension issuer, DPO reviewer and releaser must be three distinct people.")
     review_events = db.scalars(select(AuditEvent).where(
         AuditEvent.event_type == "cargo.delivery_evidence.hold_dpo_reviewed",
         AuditEvent.resource_id == str(suspension.evidence_id),
@@ -647,8 +649,6 @@ def release_evidence_dpo_suspension(
     )
     if latest_review is None or (latest_review.metadata_redacted or {}).get("review_outcome") != "release_recommended":
         raise HTTPException(status_code=409, detail="The recorded independent DPO review must explicitly recommend release.")
-    if context.user.id in {suspension.issued_by, suspension.dpo_reviewed_by}:
-        raise HTTPException(status_code=409, detail="Suspension issuer, DPO reviewer and releaser must be three distinct people.")
     suspension.released_by = context.user.id
     suspension.released_at = datetime.now(UTC)
     suspension.release_note = payload.note
