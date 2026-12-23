@@ -1,3 +1,5 @@
+import hashlib
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -7,10 +9,12 @@ from sqlalchemy.pool import StaticPool
 
 from app.db.base import Base
 from app.domains.audit.models import AuditEvent
-from app.domains.bookings.models import Booking, BookingContact
+from app.domains.bookings.access import BookingAccessError, BookingOwnershipConflict, claim_booking_from_challenge
+from app.domains.bookings.models import Booking, BookingAccessChallenge, BookingContact, GuestAccessRateLimit
 from app.domains.bookings.service import BookingConflict, claim_booking_for_passenger
 from app.domains.notifications.models import NotificationOutboxEvent
 from app.domains.passengers.models import PassengerAccount
+from app.domains.identity.security import hash_secret
 
 
 @pytest.fixture
@@ -19,6 +23,7 @@ def db():
     Base.metadata.create_all(engine, tables=[
         PassengerAccount.__table__, BookingContact.__table__, Booking.__table__,
         AuditEvent.__table__, NotificationOutboxEvent.__table__,
+        BookingAccessChallenge.__table__, GuestAccessRateLimit.__table__,
     ])
     with Session(engine) as session:
         yield session
@@ -80,3 +85,85 @@ def test_passenger_booking_claim_route_is_registered():
 
     assert "/api/v1/passenger/bookings/claim" in app.openapi()["paths"]
     assert "/api/v1/passenger/bookings" in app.openapi()["paths"]
+
+
+def make_challenge(db, booking, code="123456", client_ip="203.0.113.7"):
+    challenge = BookingAccessChallenge(
+        booking_id=booking.id,
+        code_hash=hash_secret(code),
+        requester_ip_hash=hashlib.sha256(client_ip.encode("utf-8")).hexdigest(),
+        expires_at=datetime.now(UTC) + timedelta(minutes=10),
+        attempt_count=0,
+    )
+    db.add(challenge)
+    db.flush()
+    return challenge
+
+
+def test_claim_requires_and_consumes_a_valid_booking_contact_challenge(db):
+    passenger = PassengerAccount(
+        login_identifier="verified-owner@example.test",
+        display_name="Verified Owner",
+        status="active",
+    )
+    db.add(passenger)
+    booking = make_booking(db)
+    db.flush()
+    challenge = make_challenge(db, booking)
+
+    claimed = claim_booking_from_challenge(
+        db, challenge_id=challenge.id, code="123456",
+        client_ip="203.0.113.7", passenger_id=passenger.id,
+    )
+    db.commit()
+
+    assert claimed.passenger_account_id == passenger.id
+    assert challenge.consumed_at is not None
+    assert db.query(AuditEvent).filter_by(event_type="booking.passenger_account.linked").count() == 1
+
+
+def test_invalid_claim_code_increments_attempts_without_linking_booking(db):
+    passenger = PassengerAccount(
+        login_identifier="invalid-owner@example.test",
+        display_name="Invalid Owner",
+        status="active",
+    )
+    db.add(passenger)
+    booking = make_booking(db)
+    db.flush()
+    challenge = make_challenge(db, booking)
+
+    with pytest.raises(BookingAccessError):
+        claim_booking_from_challenge(
+            db, challenge_id=challenge.id, code="000000",
+            client_ip="203.0.113.7", passenger_id=passenger.id,
+        )
+    db.commit()
+
+    assert challenge.attempt_count == 1
+    assert booking.passenger_account_id is None
+
+
+def test_verified_claim_cannot_transfer_booking_to_a_second_account(db):
+    first = PassengerAccount(login_identifier="first-owner@example.test", display_name="First", status="active")
+    second = PassengerAccount(login_identifier="second-owner@example.test", display_name="Second", status="active")
+    db.add_all([first, second])
+    booking = make_booking(db)
+    db.flush()
+    first_challenge = make_challenge(db, booking)
+    claim_booking_from_challenge(
+        db, challenge_id=first_challenge.id, code="123456",
+        client_ip="203.0.113.7", passenger_id=first.id,
+    )
+    second_challenge = make_challenge(db, booking)
+    db.commit()
+
+    with pytest.raises(BookingOwnershipConflict):
+        claim_booking_from_challenge(
+            db, challenge_id=second_challenge.id, code="123456",
+            client_ip="203.0.113.7", passenger_id=second.id,
+        )
+    db.commit()
+
+    assert booking.passenger_account_id == first.id
+    assert second_challenge.consumed_at is not None
