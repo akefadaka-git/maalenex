@@ -84,7 +84,7 @@ class RetentionObligation:
         legal_basis_reference: str,
         retention_months: int | None = None,
         obligation_id: UUID | None = None,
-    ) -> "RetentionObligation":
+    ) -> RetentionObligation:
         """Create one obligation from reviewed classification/source/trigger evidence."""
         if not classification_version.strip():
             raise ValueError("classification_version is required")
