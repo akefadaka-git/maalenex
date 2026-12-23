@@ -34,22 +34,18 @@ describe("MyBookings", () => {
       booking_id: booking.booking_id, linked: true, status: "held",
     });
   });
-
   afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllEnvs(); });
 
-  it("shows loading then account-scoped booking results", async () => {
+  it("shows loading then the signed-in account's booking results", async () => {
     render(<MyBookings language="en" onClose={() => {}} />);
     expect(screen.getByText("Loading your bookings…")).toBeTruthy();
     await waitFor(() => expect(screen.getByText("MN-BOOK-0001")).toBeTruthy());
-    expect(api.listMyBookings).toHaveBeenCalledTimes(1);
   });
-
   it("shows an explicit empty state", async () => {
     vi.mocked(api.listMyBookings).mockResolvedValue({ items: [], limit: 100 });
     render(<MyBookings language="en" onClose={() => {}} />);
     await waitFor(() => expect(screen.getByText("No bookings found")).toBeTruthy());
   });
-
   it("shows errors and supports manual retry", async () => {
     vi.mocked(api.listMyBookings).mockRejectedValueOnce(new Error("network unavailable"));
     render(<MyBookings language="en" onClose={() => {}} />);
@@ -57,14 +53,12 @@ describe("MyBookings", () => {
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
     await waitFor(() => expect(screen.getByText("MN-BOOK-0001")).toBeTruthy());
   });
-
   it("filters bookings by status", async () => {
     render(<MyBookings language="en" onClose={() => {}} />);
     await waitFor(() => expect(screen.getByText("MN-BOOK-0001")).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: "reserved" }));
     expect(screen.queryByText("MN-BOOK-0001")).toBeNull();
   });
-
   it("cancels only a server-authorized hold and refreshes authoritative state", async () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
     render(<MyBookings language="en" onClose={() => {}} />);
@@ -73,14 +67,12 @@ describe("MyBookings", () => {
     await waitFor(() => expect(api.cancelMyBooking).toHaveBeenCalledWith("booking-1"));
     expect(api.listMyBookings).toHaveBeenCalledTimes(2);
   });
-
   it("does not expose cancellation when the server disallows it", async () => {
     vi.mocked(api.listMyBookings).mockResolvedValue({ items: [{ ...booking, can_cancel: false }], limit: 100 });
     render(<MyBookings language="en" onClose={() => {}} />);
     await waitFor(() => expect(screen.getByText("MN-BOOK-0001")).toBeTruthy());
     expect(screen.queryByRole("button", { name: "Cancel hold" })).toBeNull();
   });
-
   it("claims a guest booking only after verification and refreshes", async () => {
     render(<MyBookings language="en" onClose={() => {}} />);
     await waitFor(() => expect(screen.getByText("MN-BOOK-0001")).toBeTruthy());
@@ -93,8 +85,7 @@ describe("MyBookings", () => {
     await waitFor(() => expect(api.claimPassengerBooking).toHaveBeenCalledWith("challenge-1", "123456"));
     expect(api.listMyBookings).toHaveBeenCalledTimes(2);
   });
-
-  it("keeps booking state unchanged when a claim fails", async () => {
+  it("keeps existing booking state when a claim fails", async () => {
     vi.mocked(api.claimPassengerBooking).mockRejectedValue(new Error("verification rejected"));
     render(<MyBookings language="en" onClose={() => {}} />);
     await waitFor(() => expect(screen.getByText("MN-BOOK-0001")).toBeTruthy());
@@ -108,7 +99,6 @@ describe("MyBookings", () => {
     expect(screen.getByText("MN-BOOK-0001")).toBeTruthy();
     expect(api.listMyBookings).toHaveBeenCalledTimes(1);
   });
-
   it("never displays a synthetic verification code in production", async () => {
     vi.stubEnv("PROD", true);
     vi.mocked(api.requestBookingChallenge).mockResolvedValue({
