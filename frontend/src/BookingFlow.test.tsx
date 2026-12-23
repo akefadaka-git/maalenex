@@ -102,8 +102,8 @@ describe("integrated passenger booking flow", () => {
   it("distinguishes empty seat inventory from a loading state", async () => {
     const fetchMock = createFetch({ seats: [] });
     await openJourney(fetchMock);
-    await chooseFirstTrip();
-    expect(screen.getByText("No seats are available for this trip.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Choose seats" }));
+    await waitFor(() => expect(screen.getByText("No seats are available for this trip.")).toBeTruthy());
   });
 
   it("shows an inventory error instead of treating failure as an empty result", async () => {
