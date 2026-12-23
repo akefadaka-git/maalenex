@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MyBookings } from "./MyBookings";
 import * as api from "./passenger-api";
@@ -35,7 +35,7 @@ describe("MyBookings", () => {
       booking_id: booking.booking_id, linked: true, status: "held",
     });
   });
-  afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllEnvs(); });
+  afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.clearAllMocks(); vi.unstubAllEnvs(); });
 
   it("shows loading then the signed-in account's booking results", async () => {
     render(<MyBookings language="en" onClose={() => {}} />);
@@ -53,6 +53,21 @@ describe("MyBookings", () => {
     await waitFor(() => expect(screen.getByText("network unavailable")).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
     await waitFor(() => expect(screen.getByText("MN-BOOK-0001")).toBeTruthy());
+  });
+  it("displays the server-provided hold expiry", async () => {
+    render(<MyBookings language="en" onClose={() => {}} />);
+    await waitFor(() => expect(screen.getByText("MN-BOOK-0001")).toBeTruthy());
+    expect(screen.getByText(/Hold expires:/)).toBeTruthy();
+  });
+  it("does not update component state after unmount during a pending refresh", async () => {
+    let resolveList!: (value: { items: typeof booking[]; limit: number }) => void;
+    const pending = new Promise<{ items: typeof booking[]; limit: number }>((resolve) => { resolveList = resolve; });
+    vi.mocked(api.listMyBookings).mockReturnValue(pending);
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const view = render(<MyBookings language="en" onClose={() => {}} />);
+    view.unmount();
+    await act(async () => { resolveList({ items: [booking], limit: 100 }); });
+    expect(consoleError).not.toHaveBeenCalled();
   });
   it("filters bookings by status", async () => {
     render(<MyBookings language="en" onClose={() => {}} />);
