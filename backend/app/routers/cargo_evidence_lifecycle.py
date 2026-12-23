@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.db.session import get_db
+from app.domains.audit.models import AuditEvent
 from app.domains.audit.service import record_event
 from app.domains.cargo.carrier_operations import CargoDeliveryProof
 from app.domains.cargo.dispatch import CargoDispatch
@@ -159,13 +160,17 @@ def _active_hold(db: Session, evidence_id: UUID) -> CargoDeliveryEvidenceHold | 
 
 
 def _audit(db: Session, *, context: StaffContext, evidence: CargoDeliveryEvidence,
-           action: str, outcome: str, reason: str | None = None) -> None:
+           action: str, outcome: str, reason: str | None = None,
+           metadata_extra: dict | None = None) -> None:
     record_event(
         db, event_type=f"cargo.delivery_evidence.{action}", actor_type="staff",
         actor_id=str(context.user.id), resource_type="cargo_delivery_evidence",
         resource_id=str(evidence.id), action=action, outcome=outcome,
         organization_id=evidence.carrier_organization_id, reason_code=reason[:100] if reason else None,
-        metadata={"evidence_id": str(evidence.id), "dispatch_id": str(evidence.dispatch_id)},
+        metadata={
+            "evidence_id": str(evidence.id), "dispatch_id": str(evidence.dispatch_id),
+            **(metadata_extra or {}),
+        },
     )
 
 
@@ -542,7 +547,11 @@ def review_evidence_hold(
     hold.dpo_reviewed_by = context.user.id
     hold.dpo_reviewed_at = datetime.now(UTC)
     evidence = db.get(CargoDeliveryEvidence, hold.evidence_id)
-    _audit(db, context=context, evidence=evidence, action="hold_dpo_reviewed", outcome="success", reason=f"{payload.outcome}:{payload.note}")
+    _audit(
+        db, context=context, evidence=evidence, action="hold_dpo_reviewed", outcome="success",
+        reason=f"{payload.outcome}:{payload.note}",
+        metadata_extra={"hold_id": str(hold.id), "review_outcome": payload.outcome},
+    )
     db.commit()
     return {"hold_id": str(hold.id), "oversight_recorded": True, "outcome": payload.outcome}
 
@@ -626,6 +635,18 @@ def release_evidence_dpo_suspension(
         raise HTTPException(status_code=404, detail="Active DPO suspension not found.")
     if suspension.dpo_reviewed_at is None or suspension.dpo_reviewed_by is None:
         raise HTTPException(status_code=409, detail="Independent DPO review is required before release.")
+    review_events = db.scalars(select(AuditEvent).where(
+        AuditEvent.event_type == "cargo.delivery_evidence.hold_dpo_reviewed",
+        AuditEvent.resource_id == str(suspension.evidence_id),
+        AuditEvent.actor_id == str(suspension.dpo_reviewed_by),
+    ).order_by(AuditEvent.occurred_at.desc()).limit(50)).all()
+    latest_review = next(
+        (event for event in review_events
+         if (event.metadata_redacted or {}).get("hold_id") == str(suspension.id)),
+        None,
+    )
+    if latest_review is None or (latest_review.metadata_redacted or {}).get("review_outcome") != "release_recommended":
+        raise HTTPException(status_code=409, detail="The recorded independent DPO review must explicitly recommend release.")
     if context.user.id in {suspension.issued_by, suspension.dpo_reviewed_by}:
         raise HTTPException(status_code=409, detail="Suspension issuer, DPO reviewer and releaser must be three distinct people.")
     suspension.released_by = context.user.id
