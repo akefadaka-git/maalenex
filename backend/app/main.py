@@ -17,6 +17,10 @@ from app.routers.identity import router as identity_router
 from app.routers.mitp import router as mitp_router
 from app.routers.move import router as move_router
 from app.routers.passenger_auth import router as passenger_auth_router
+from app.routers.passenger_bookings import router as passenger_bookings_router
+from app.routers.passenger_reports import router as passenger_reports_router
+from app.routers.passenger_support import router as passenger_support_router
+from app.routers.passenger_wallet import router as passenger_wallet_router
 from app.routers.passenger_catalog import router as passenger_catalog_router
 from app.routers.passenger_notifications import router as passenger_notifications_router
 from app.routers.platform import router as platform_router
@@ -56,6 +60,10 @@ app.include_router(bookings_router, prefix=settings.api_prefix)
 app.include_router(passenger_catalog_router, prefix=settings.api_prefix)
 app.include_router(passenger_auth_router, prefix=settings.api_prefix)
 app.include_router(passenger_notifications_router, prefix=settings.api_prefix)
+app.include_router(passenger_bookings_router, prefix=settings.api_prefix)
+app.include_router(passenger_reports_router, prefix=settings.api_prefix)
+app.include_router(passenger_support_router, prefix=settings.api_prefix)
+app.include_router(passenger_wallet_router, prefix=settings.api_prefix)
 
 
 @app.get("/", tags=["root"])

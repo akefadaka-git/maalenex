@@ -215,3 +215,39 @@ def revoke_booking_grants(db: Session, *, booking_id: UUID) -> int:
     )
     db.flush()
     return len(grants)
+
+
+class BookingOwnershipConflict(Exception):
+    """The booking has already been claimed by another passenger account."""
+
+
+def claim_booking_from_challenge(db: Session, *, challenge_id: UUID, code: str, client_ip: str, passenger_id: UUID) -> Booking:
+    """Verify booking-contact control and atomically link the booking to one account."""
+    now = db.scalar(select(func.now()))
+    _check_challenge_rate_limit(db, client_ip=client_ip, now=now, key_prefix="guest-verification:")
+    challenge = db.scalar(select(BookingAccessChallenge).where(BookingAccessChallenge.id == challenge_id).with_for_update())
+    ip_hash = hashlib.sha256(client_ip.encode("utf-8")).hexdigest()
+    if challenge is None or challenge.consumed_at is not None or challenge.expires_at <= now or challenge.requester_ip_hash != ip_hash or challenge.attempt_count >= 5:
+        raise BookingAccessError()
+    if not verify_secret(code, challenge.code_hash):
+        challenge.attempt_count += 1
+        if challenge.attempt_count >= 5:
+            challenge.consumed_at = now
+        record_event(db, event_type="booking.access.challenge.failed", actor_type="passenger", actor_id=str(passenger_id), resource_type="booking_access_challenge", resource_id=str(challenge.id), action="claim_booking", outcome="denied", reason_code="invalid_or_expired_challenge")
+        db.flush()
+        raise BookingAccessError()
+    if challenge.booking_id is None:
+        challenge.consumed_at = now
+        db.flush()
+        raise BookingAccessError()
+    booking = db.scalar(select(Booking).where(Booking.id == challenge.booking_id).with_for_update())
+    if booking is None:
+        raise BookingAccessError()
+    challenge.consumed_at = now
+    from app.domains.bookings.service import BookingConflict, claim_booking_for_passenger
+    try:
+        return claim_booking_for_passenger(db, booking_id=booking.id, passenger_id=passenger_id)
+    except BookingConflict as exc:
+        record_event(db, event_type="booking.passenger_account.claim_denied", actor_type="passenger", actor_id=str(passenger_id), resource_type="booking", resource_id=str(booking.id), action="claim_booking", outcome="denied", reason_code="already_claimed")
+        db.flush()
+        raise BookingOwnershipConflict() from exc
