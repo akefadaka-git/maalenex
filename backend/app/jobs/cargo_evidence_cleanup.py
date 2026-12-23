@@ -15,7 +15,9 @@ from app.domains.audit.service import record_event
 from app.domains.cargo.evidence_lifecycle import (
     CargoDeliveryEvidence, CargoDeliveryEvidenceHold, CargoDeliveryEvidenceRetentionPolicy,
 )
-from app.domains.cargo.governance_interlocks import deletion_governance_blockers
+from app.domains.cargo.governance_interlocks import (
+    deletion_governance_blockers, has_blocking_rights_request,
+)
 from app.domains.fleet.object_storage import (
     StorageNotConfigured, StorageOperationFailed, delete_cargo_delivery_object,
 )
@@ -51,7 +53,7 @@ def cleanup_expired_unattached_evidence(
     failed = 0
     held = 0
     for evidence in candidates:
-        if deletion_governance_blockers(db, evidence.id):
+        if has_blocking_rights_request(db, evidence.id):
             held += 1
             continue
         active_hold = db.scalar(select(CargoDeliveryEvidenceHold.id).where(
