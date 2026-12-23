@@ -82,8 +82,12 @@ def test_dpo_suspension_release_requires_three_distinct_people(monkeypatch):
         dpo_reviewed_at=datetime.now(UTC), released_by=None, release_note=None,
     )
     evidence = SimpleNamespace(id=evidence_id, dispatch_id=uuid4(), carrier_organization_id=uuid4())
+    review_event = SimpleNamespace(metadata_redacted={
+        "hold_id": str(suspension.id), "review_outcome": "release_recommended",
+    })
     db = SimpleNamespace(
         scalar=lambda statement: suspension,
+        scalars=lambda statement: SimpleNamespace(all=lambda: [review_event]),
         get=lambda model, key: evidence,
         commit=lambda: None,
     )
@@ -157,3 +161,33 @@ def test_final_deletion_approval_rechecks_governance_interlocks(monkeypatch):
         )
     assert error.value.status_code == 409
     assert "rights_request_open" in error.value.detail
+
+
+def test_dpo_suspension_release_rejects_review_without_release_recommendation(monkeypatch):
+    from fastapi import HTTPException
+
+    from app.routers import cargo_evidence_lifecycle as routes
+
+    issuer, reviewer, releaser = uuid4(), uuid4(), uuid4()
+    suspension = SimpleNamespace(
+        id=uuid4(), evidence_id=uuid4(), case_reference="DPO-SUSPENSION:case-3",
+        released_at=None, issued_by=issuer, dpo_reviewed_by=reviewer,
+        dpo_reviewed_at=datetime.now(UTC),
+    )
+    review_event = SimpleNamespace(metadata_redacted={
+        "hold_id": str(suspension.id), "review_outcome": "reviewed",
+    })
+    db = SimpleNamespace(
+        scalar=lambda statement: suspension,
+        scalars=lambda statement: SimpleNamespace(all=lambda: [review_event]),
+    )
+    context = SimpleNamespace(user=SimpleNamespace(id=releaser))
+    monkeypatch.setattr(routes, "_allowed", lambda *args, **kwargs: True)
+    monkeypatch.setattr(routes, "require_csrf", lambda *args, **kwargs: None)
+    with pytest.raises(HTTPException) as error:
+        routes.release_evidence_dpo_suspension(
+            suspension.id, routes.EvidenceDpoSuspensionRelease(note="Attempted release"),
+            SimpleNamespace(), context, db,
+        )
+    assert error.value.status_code == 409
+    assert "recommend release" in error.value.detail
