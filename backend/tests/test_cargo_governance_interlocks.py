@@ -2,6 +2,8 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import uuid4
 
+import pytest
+
 from app.domains.cargo.governance_interlocks import (
     deletion_governance_blockers,
     has_active_dpo_suspension,
