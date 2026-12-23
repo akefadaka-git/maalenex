@@ -227,7 +227,14 @@ def claim_booking_from_challenge(db: Session, *, challenge_id: UUID, code: str, 
     _check_challenge_rate_limit(db, client_ip=client_ip, now=now, key_prefix="guest-verification:")
     challenge = db.scalar(select(BookingAccessChallenge).where(BookingAccessChallenge.id == challenge_id).with_for_update())
     ip_hash = hashlib.sha256(client_ip.encode("utf-8")).hexdigest()
-    if challenge is None or challenge.consumed_at is not None or challenge.expires_at <= now or challenge.requester_ip_hash != ip_hash or challenge.attempt_count >= 5:
+    if challenge is None:
+        raise BookingAccessError()
+    expires_at = challenge.expires_at
+    if now.tzinfo is None and expires_at.tzinfo is not None:
+        now = now.replace(tzinfo=expires_at.tzinfo)
+    if expires_at.tzinfo is None and now.tzinfo is not None:
+        expires_at = expires_at.replace(tzinfo=now.tzinfo)
+    if challenge.consumed_at is not None or expires_at <= now or challenge.requester_ip_hash != ip_hash or challenge.attempt_count >= 5:
         raise BookingAccessError()
     if not verify_secret(code, challenge.code_hash):
         challenge.attempt_count += 1
