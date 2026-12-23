@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
@@ -10,9 +10,6 @@ from app.domains.cargo.retention_policy import (
     add_calendar_months,
     evaluate_retention_obligations,
 )
-
-
-UTC = timezone.utc
 
 
 def obligation(
