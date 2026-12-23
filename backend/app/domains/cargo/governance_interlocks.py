@@ -4,7 +4,7 @@ from uuid import UUID
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from app.domains.cargo.evidence_lifecycle import (
+from .evidence_lifecycle import (
     CargoDeliveryEvidenceClassification,
     CargoDeliveryEvidenceHold,
     CargoDeliveryEvidenceRightsRequest,
