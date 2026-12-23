@@ -1,6 +1,6 @@
 """Fail-closed governance checks shared by cargo deletion entry points."""
 
-from uuid import UUID
+from uuid import UUID  # noqa: I001
 
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
