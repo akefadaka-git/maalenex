@@ -117,4 +117,4 @@ def claim_my_booking(
     except BookingAccessError:
         db.commit()
         raise HTTPException(status_code=400, detail="Booking verification failed or expired.")
-    return {"booking_id": str(booking.id), "booking_reference": booking.booking_reference, "status": booking.status, "claimed": True}
+    return {"booking_id": str(booking.id), "booking_reference": booking.booking_reference, "status": booking.status, "linked": True}

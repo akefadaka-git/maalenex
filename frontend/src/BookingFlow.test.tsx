@@ -70,7 +70,7 @@ function createFetch(options: {
 async function openJourney(fetchMock: ReturnType<typeof createFetch>, tripCount = 1) {
   vi.stubGlobal("fetch", fetchMock);
   render(<App />);
-  await waitFor(() => expect(screen.getByRole("option", { name: "Wolaita Sodo" })).toBeTruthy());
+  await waitFor(() => expect(screen.getAllByRole("option", { name: "Wolaita Sodo" }).length).toBeGreaterThan(0));
   fireEvent.click(screen.getByRole("button", { name: "Switch language to English" }));
   fireEvent.click(screen.getByRole("button", { name: "Search trips" }));
   await waitFor(() => expect(screen.getAllByRole("button", { name: "Choose seats" })).toHaveLength(tripCount));
@@ -121,7 +121,7 @@ describe("integrated passenger booking flow", () => {
     expect(screen.getByLabelText("Passenger name 1")).toBeTruthy();
     expect(screen.getByLabelText("Passenger name 2")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "A1" }));
-    expect(screen.getByRole("button", { name: "Hold seats" })).toBeDisabled();
+    expect((screen.getByRole("button", { name: "Hold seats" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "A2" }));
     expect(screen.getByText("Selected: 2 / 2")).toBeTruthy();
   });

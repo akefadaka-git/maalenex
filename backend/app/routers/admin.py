@@ -37,7 +37,11 @@ from app.domains.organizations.models import (
     OrganizationMembership,
 )
 from app.domains.organizations.service import create_candidate_operator
-from app.domains.passengers.models import PassengerReport, PassengerReportAttachment, PassengerSupportCase
+from app.domains.passengers.models import (
+    PassengerReport,
+    PassengerReportAttachment,
+    PassengerSupportCase,
+)
 from app.domains.support.models import SupportCase
 from app.domains.trips.models import Trip, TripSeat
 from app.routers.auth import current_staff_context, require_csrf
