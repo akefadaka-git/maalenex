@@ -67,3 +67,54 @@ def test_combined_interlocks_return_all_blocker_codes():
         "dpo_suspension_active",
         "classification_or_sensitive_review_incomplete",
     )
+
+
+def test_dpo_suspension_release_requires_three_distinct_people(monkeypatch):
+    from app.routers import cargo_evidence_lifecycle as routes
+
+    issuer, reviewer, releaser = uuid4(), uuid4(), uuid4()
+    evidence_id = uuid4()
+    suspension = SimpleNamespace(
+        id=uuid4(), evidence_id=evidence_id, case_reference="DPO-SUSPENSION:case-1",
+        released_at=None, issued_by=issuer, dpo_reviewed_by=reviewer,
+        dpo_reviewed_at=datetime.now(UTC), released_by=None, release_note=None,
+    )
+    evidence = SimpleNamespace(id=evidence_id, dispatch_id=uuid4(), carrier_organization_id=uuid4())
+    db = SimpleNamespace(
+        scalar=lambda statement: suspension,
+        get=lambda model, key: evidence,
+        commit=lambda: None,
+    )
+    context = SimpleNamespace(user=SimpleNamespace(id=releaser))
+    monkeypatch.setattr(routes, "_allowed", lambda *args, **kwargs: True)
+    monkeypatch.setattr(routes, "require_csrf", lambda *args, **kwargs: None)
+    monkeypatch.setattr(routes, "_audit", lambda *args, **kwargs: None)
+    result = routes.release_evidence_dpo_suspension(
+        suspension.id, routes.EvidenceDpoSuspensionRelease(note="Independent release"),
+        SimpleNamespace(), context, db,
+    )
+    assert result["status"] == "released"
+    assert suspension.released_by == releaser
+    assert suspension.released_at is not None
+
+
+def test_dpo_suspension_issuer_cannot_release_own_suspension(monkeypatch):
+    from fastapi import HTTPException
+    from app.routers import cargo_evidence_lifecycle as routes
+
+    issuer, reviewer = uuid4(), uuid4()
+    suspension = SimpleNamespace(
+        id=uuid4(), evidence_id=uuid4(), case_reference="DPO-SUSPENSION:case-2",
+        released_at=None, issued_by=issuer, dpo_reviewed_by=reviewer,
+        dpo_reviewed_at=datetime.now(UTC),
+    )
+    db = SimpleNamespace(scalar=lambda statement: suspension)
+    context = SimpleNamespace(user=SimpleNamespace(id=issuer))
+    monkeypatch.setattr(routes, "_allowed", lambda *args, **kwargs: True)
+    monkeypatch.setattr(routes, "require_csrf", lambda *args, **kwargs: None)
+    with pytest.raises(HTTPException) as error:
+        routes.release_evidence_dpo_suspension(
+            suspension.id, routes.EvidenceDpoSuspensionRelease(note="Attempted self release"),
+            SimpleNamespace(), context, db,
+        )
+    assert error.value.status_code == 409
