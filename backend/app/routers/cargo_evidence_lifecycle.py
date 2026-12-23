@@ -27,6 +27,9 @@ from app.domains.cargo.evidence_lifecycle import (
     CargoDeliveryEvidenceHold, CargoDeliveryEvidenceRetentionPolicy,
     CargoDeliveryEvidenceRightsRequest, CargoDeliveryEvidenceTombstone,
 )
+from app.domains.cargo.governance_interlocks import (
+    DPO_SUSPENSION_PREFIX, deletion_governance_blockers,
+)
 from app.domains.fleet.object_storage import (
     InvalidStoredObject, StorageNotConfigured, StorageOperationFailed,
     create_cargo_delivery_download_url, create_cargo_delivery_upload_intent,
@@ -93,6 +96,16 @@ class EvidenceRetentionClassify(BaseModel):
     authoritative_trigger_type: str | None = Field(default=None, max_length=48)
     authoritative_trigger_at: datetime | None = None
     source_reference: str | None = Field(default=None, max_length=160)
+
+
+class EvidenceDpoSuspensionCreate(BaseModel):
+    suspension_reference: str = Field(min_length=5, max_length=120)
+    legal_basis: str = Field(min_length=10, max_length=500)
+    review_due_at: datetime
+
+
+class EvidenceDpoSuspensionRelease(BaseModel):
+    note: str = Field(min_length=5, max_length=500)
 
 
 class EvidenceRightsRequestCreate(BaseModel):
@@ -547,6 +560,8 @@ def release_evidence_hold(
     ).with_for_update())
     if hold is None or hold.released_at is not None:
         raise HTTPException(status_code=404, detail="Active legal hold not found.")
+    if hold.case_reference.startswith(DPO_SUSPENSION_PREFIX):
+        raise HTTPException(status_code=409, detail="DPO suspensions must use the independently audited suspension-release endpoint.")
     if hold.dpo_reviewed_at is None:
         raise HTTPException(status_code=409, detail="DPO oversight must be recorded before hold release.")
     hold.released_by = context.user.id
@@ -561,6 +576,66 @@ def release_evidence_hold(
     _audit(db, context=context, evidence=evidence, action="hold_released", outcome="success", reason=payload.note)
     db.commit()
     return {"hold_id": str(hold.id), "status": "released"}
+
+
+@router.post("/evidence/{evidence_id}/dpo-suspensions", status_code=201)
+def create_evidence_dpo_suspension(
+    evidence_id: UUID, payload: EvidenceDpoSuspensionCreate, request: Request,
+    context: StaffContext = Depends(current_staff_context), db: Session = Depends(get_db),
+) -> dict:
+    require_csrf(request, context)
+    if not _allowed(db, context, "platform.cargo.delivery_proof.evidence.retention.review"):
+        raise HTTPException(status_code=403, detail="Independent DPO suspension permission is required.")
+    if payload.review_due_at.tzinfo is None or payload.review_due_at.utcoffset() is None:
+        raise HTTPException(status_code=422, detail="review_due_at must include an explicit timezone offset.")
+    evidence = db.scalar(select(CargoDeliveryEvidence).where(
+        CargoDeliveryEvidence.id == evidence_id,
+    ).with_for_update())
+    if evidence is None:
+        raise HTTPException(status_code=404, detail="Evidence record not found.")
+    if evidence.storage_deleted_at is not None:
+        raise HTTPException(status_code=410, detail="Deleted evidence cannot be suspended.")
+    suspension = CargoDeliveryEvidenceHold(
+        evidence_id=evidence.id,
+        case_reference=f"{DPO_SUSPENSION_PREFIX}{payload.suspension_reference}",
+        legal_basis=payload.legal_basis,
+        issued_by=context.user.id,
+        issued_at=datetime.now(UTC),
+        review_due_at=payload.review_due_at,
+    )
+    db.add(suspension)
+    _audit(db, context=context, evidence=evidence, action="dpo_suspension_issued",
+           outcome="success", reason=payload.suspension_reference)
+    db.commit()
+    return {"suspension_id": str(suspension.id), "status": "active"}
+
+
+@router.post("/evidence/dpo-suspensions/{suspension_id}/release")
+def release_evidence_dpo_suspension(
+    suspension_id: UUID, payload: EvidenceDpoSuspensionRelease, request: Request,
+    context: StaffContext = Depends(current_staff_context), db: Session = Depends(get_db),
+) -> dict:
+    require_csrf(request, context)
+    if not _allowed(db, context, "platform.cargo.delivery_proof.evidence.hold.manage"):
+        raise HTTPException(status_code=403, detail="DPO suspension release permission is required.")
+    suspension = db.scalar(select(CargoDeliveryEvidenceHold).where(
+        CargoDeliveryEvidenceHold.id == suspension_id,
+    ).with_for_update())
+    if (suspension is None or suspension.released_at is not None
+            or not suspension.case_reference.startswith(DPO_SUSPENSION_PREFIX)):
+        raise HTTPException(status_code=404, detail="Active DPO suspension not found.")
+    if suspension.dpo_reviewed_at is None or suspension.dpo_reviewed_by is None:
+        raise HTTPException(status_code=409, detail="Independent DPO review is required before release.")
+    if context.user.id in {suspension.issued_by, suspension.dpo_reviewed_by}:
+        raise HTTPException(status_code=409, detail="Suspension issuer, DPO reviewer and releaser must be three distinct people.")
+    suspension.released_by = context.user.id
+    suspension.released_at = datetime.now(UTC)
+    suspension.release_note = payload.note
+    evidence = db.get(CargoDeliveryEvidence, suspension.evidence_id)
+    _audit(db, context=context, evidence=evidence, action="dpo_suspension_released",
+           outcome="success", reason=payload.note)
+    db.commit()
+    return {"suspension_id": str(suspension.id), "status": "released"}
 
 
 @router.post("/evidence/{evidence_id}/rights-requests", status_code=201)
@@ -697,6 +772,9 @@ def request_evidence_deletion(
         raise HTTPException(status_code=410, detail="Evidence has already been deleted.")
     if _active_hold(db, evidence.id):
         raise HTTPException(status_code=409, detail="Active legal hold prevents deletion.")
+    governance_blockers = deletion_governance_blockers(db, evidence.id)
+    if governance_blockers:
+        raise HTTPException(status_code=409, detail="Governance interlocks prevent deletion: " + ", ".join(governance_blockers) + ".")
     policy = _active_policy(db, evidence.retention_policy_version)
     if (evidence.classification_status != "ordinary" or evidence.retention_dpo_reviewed_at is None
             or evidence.retention_expires_at is None or policy is None):
@@ -736,6 +814,9 @@ def verify_evidence_deletion_dry_run(
     ).with_for_update())
     if evidence is None or _active_hold(db, evidence.id):
         raise HTTPException(status_code=409, detail="Evidence is missing or subject to an active legal hold.")
+    governance_blockers = deletion_governance_blockers(db, evidence.id)
+    if governance_blockers:
+        raise HTTPException(status_code=409, detail="Governance interlocks prevent deletion: " + ", ".join(governance_blockers) + ".")
     policy = _active_policy(db, evidence.retention_policy_version)
     if policy is None or evidence.retention_expires_at is None or evidence.retention_expires_at > datetime.now(UTC):
         raise HTTPException(status_code=409, detail="An approved retention policy and expired retention deadline are required.")
