@@ -102,6 +102,7 @@ def test_dpo_suspension_release_requires_three_distinct_people(monkeypatch):
 
 def test_dpo_suspension_issuer_cannot_release_own_suspension(monkeypatch):
     from fastapi import HTTPException
+
     from app.routers import cargo_evidence_lifecycle as routes
 
     issuer, reviewer = uuid4(), uuid4()
