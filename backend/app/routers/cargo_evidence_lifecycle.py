@@ -857,8 +857,13 @@ def approve_and_execute_evidence_deletion(
     evidence = db.scalar(select(CargoDeliveryEvidence).where(
         CargoDeliveryEvidence.id == item.evidence_id,
     ).with_for_update())
+    if evidence is None:
+        raise HTTPException(status_code=409, detail="Evidence is missing; deletion fails closed.")
     if _active_hold(db, evidence.id):
         raise HTTPException(status_code=409, detail="Active legal hold prevents deletion.")
+    governance_blockers = deletion_governance_blockers(db, evidence.id)
+    if governance_blockers:
+        raise HTTPException(status_code=409, detail="Governance interlocks prevent deletion: " + ", ".join(governance_blockers) + ".")
     policy = _active_policy(db, evidence.retention_policy_version)
     if (evidence.classification_status != "ordinary" or evidence.retention_dpo_reviewed_at is None
             or policy is None or evidence.retention_expires_at is None
