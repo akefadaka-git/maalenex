@@ -1,14 +1,13 @@
 """Fail-closed governance checks shared by cargo deletion entry points."""
 from uuid import UUID
 
-from sqlalchemy import or_, select
-from sqlalchemy.orm import Session
-
 from app.domains.cargo.evidence_lifecycle import (
     CargoDeliveryEvidenceClassification,
     CargoDeliveryEvidenceHold,
     CargoDeliveryEvidenceRightsRequest,
 )
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session
 
 
 TERMINAL_RIGHTS_STATES = frozenset({"closed", "completed", "rejected", "withdrawn"})
