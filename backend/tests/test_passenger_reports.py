@@ -12,13 +12,14 @@ from sqlalchemy.pool import StaticPool
 from app.db.base import Base
 from app.db.session import get_db
 from app.domains.audit.models import AuditEvent
-from app.domains.passengers.models import PassengerAccount
 from app.domains.identity.security import token_digest
 from app.domains.passengers.models import (
+    PassengerAccount,
     PassengerNotification,
     PassengerNotificationPreference,
+    PassengerReport,
+    PassengerReportAttachment,
 )
-from app.domains.passengers.models import PassengerReport, PassengerReportAttachment
 from app.routers import admin as admin_module
 from app.routers.auth import current_staff_context
 from app.routers.passenger_auth import current_passenger_context

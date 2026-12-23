@@ -50,6 +50,7 @@ describe("passenger account experience", () => {
     vi.stubGlobal("fetch", fetchMock);
     render(<AccountPage />);
     await waitFor(() => expect(screen.getByText("Test Passenger")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Switch language to English" }));
     fireEvent.click(screen.getByRole("button", { name: "My bookings" }));
     await waitFor(() => expect(screen.getByRole("heading", { name: "My Bookings" })).toBeTruthy());
     expect(fetchMock).toHaveBeenCalledWith("/api/v1/passenger/bookings", expect.any(Object));

@@ -11,8 +11,8 @@ from sqlalchemy.pool import StaticPool
 from app.db.base import Base
 from app.db.session import get_db
 from app.domains.audit.models import AuditEvent
-from app.domains.passengers.models import PassengerAccount
 from app.domains.ledger.models import LedgerAccount, LedgerPosting, LedgerTransaction
+from app.domains.passengers.models import PassengerAccount
 from app.routers.passenger_auth import current_passenger_context
 from app.routers.passenger_wallet import router
 
