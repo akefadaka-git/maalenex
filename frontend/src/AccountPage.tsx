@@ -35,7 +35,6 @@ const copy = {
     error: "The request failed. Check your details and try again.",
     security: "External notification channels are disabled. Contact verification remains a separate gated capability.",
     myBookings: "My bookings",
-    myBookings: "My bookings",
   },
 };
 

@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MyBookings } from "./MyBookings";
 import * as api from "./passenger-api";
+import type { PassengerBooking } from "./passenger-api";
 
 vi.mock("./passenger-api", () => ({
   listMyBookings: vi.fn(),
@@ -10,7 +11,7 @@ vi.mock("./passenger-api", () => ({
   claimPassengerBooking: vi.fn(),
 }));
 
-const booking = {
+const booking: PassengerBooking = {
   booking_id: "booking-1", booking_reference: "MN-BOOK-0001", status: "held",
   created_at: "2026-12-23T08:00:00Z", confirmed_at: null,
   hold_expires_at: "2026-12-23T08:10:00Z", can_cancel: true,
