@@ -5,8 +5,8 @@ from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from app.domains.audit.service import record_event
-from app.domains.passengers.models import PassengerAccount
 from app.domains.ledger.models import LedgerAccount, LedgerPosting, LedgerTransaction
+from app.domains.passengers.models import PassengerAccount
 
 WALLET_KIND = "passenger_wallet"
 WALLET_CURRENCY = "ETB"
