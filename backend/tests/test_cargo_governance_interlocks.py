@@ -121,3 +121,39 @@ def test_dpo_suspension_issuer_cannot_release_own_suspension(monkeypatch):
             SimpleNamespace(), context, db,
         )
     assert error.value.status_code == 409
+
+
+def test_final_deletion_approval_rechecks_governance_interlocks(monkeypatch):
+    from fastapi import HTTPException
+
+    from app.routers import cargo_evidence_lifecycle as routes
+
+    requester, verifier, approver = uuid4(), uuid4(), uuid4()
+    evidence_id = uuid4()
+    item = SimpleNamespace(
+        id=uuid4(), evidence_id=evidence_id, status="requested",
+        requested_by=requester, verified_by=verifier,
+        copy_reconciliation_status="verified", dry_run_reference="dry-run-1",
+    )
+    evidence = SimpleNamespace(id=evidence_id, retention_policy_version="policy-v1")
+    values = iter([item, evidence])
+    db = SimpleNamespace(scalar=lambda statement: next(values))
+    context = SimpleNamespace(user=SimpleNamespace(id=approver))
+    monkeypatch.setattr(routes.settings, "cargo_evidence_deletion_enabled", True)
+    monkeypatch.setattr(routes, "_allowed", lambda *args, **kwargs: True)
+    monkeypatch.setattr(routes, "require_csrf", lambda *args, **kwargs: None)
+    monkeypatch.setattr(routes, "_active_hold", lambda *args, **kwargs: False)
+    monkeypatch.setattr(
+        routes, "deletion_governance_blockers",
+        lambda *args, **kwargs: ("rights_request_open",),
+    )
+    monkeypatch.setattr(
+        routes, "delete_cargo_delivery_object",
+        lambda **kwargs: pytest.fail("storage deletion must not run while governance is blocked"),
+    )
+    with pytest.raises(HTTPException) as error:
+        routes.approve_and_execute_evidence_deletion(
+            item.id, SimpleNamespace(), SimpleNamespace(), context, db,
+        )
+    assert error.value.status_code == 409
+    assert "rights_request_open" in error.value.detail
