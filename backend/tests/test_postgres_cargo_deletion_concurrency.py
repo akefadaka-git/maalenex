@@ -6,6 +6,7 @@ from threading import Barrier, Event, Lock
 from uuid import UUID, uuid4
 
 import pytest
+from fastapi import HTTPException
 from sqlalchemy import delete, event, func, select
 from sqlalchemy.orm import Session as SQLAlchemySession
 
