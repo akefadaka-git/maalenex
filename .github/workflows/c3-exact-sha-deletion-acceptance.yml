@@ -1,7 +1,13 @@
 name: C3 exact-SHA deletion decision acceptance
 
 on:
-  workflow_dispatch:
+  push:
+    branches:
+      - feat/cargo-c3-deletion-decision
+    paths:
+      - .github/workflows/c3-exact-sha-deletion-acceptance.yml
+      - backend/app/jobs/cargo_evidence_cleanup.py
+      - backend/tests/test_cargo_evidence_lifecycle_routes.py
 
 permissions:
   contents: read
