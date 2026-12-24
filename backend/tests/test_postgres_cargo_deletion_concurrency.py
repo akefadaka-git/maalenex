@@ -26,7 +26,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def _seed_intents(*, count: int, initial_state: str = "prepared") -> list[str]:
+def _seed_intents(*, count: int, initial_state: str = "prepared") -> list[tuple[str, str]]:
     now = datetime.now(UTC)
     with SessionLocal() as db:
         organization = Organization(
@@ -108,7 +108,7 @@ def _seed_intents(*, count: int, initial_state: str = "prepared") -> list[str]:
                 intent.attempt_count = 1
             db.add(intent)
             db.flush()
-            intent_ids.append(str(intent.id))
+            intent_ids.append((str(intent.id), str(deletion_request.id)))
         db.commit()
         return intent_ids
 
@@ -116,7 +116,7 @@ def _seed_intents(*, count: int, initial_state: str = "prepared") -> list[str]:
 def test_postgres_only_one_of_two_independent_execution_claims_wins_ten_times():
     intent_ids = _seed_intents(count=10)
 
-    for intent_id in intent_ids:
+    for intent_id, _request_id in intent_ids:
         barrier = Barrier(2)
 
         def claim(owner: str) -> bool:
@@ -138,7 +138,7 @@ def test_postgres_only_one_of_two_independent_execution_claims_wins_ten_times():
         assert results.count(False) == 1, results
 
         with SessionLocal() as db:
-            intent = db.get(CargoDeliveryEvidenceDeletionIntent, intent_id)
+            intent = db.get(CargoDeliveryEvidenceDeletionIntent, UUID(intent_id))
             assert intent is not None
             assert intent.state == "executing"
             assert intent.attempt_count == 1
@@ -147,18 +147,22 @@ def test_postgres_only_one_of_two_independent_execution_claims_wins_ten_times():
 
 
 def test_postgres_concurrent_expired_lease_recovery_serializes_on_evidence_parent():
-    intent_id = _seed_intents(count=1, initial_state="executing")[0]
+    intent_id, request_id = _seed_intents(count=1, initial_state="executing")[0]
     barrier = Barrier(2)
 
     def recover() -> str:
         with SessionLocal() as db:
             barrier.wait(timeout=15)
-            evidence, intent = routes._lock_evidence_then_child(
+            evidence, deletion_request = routes._lock_evidence_then_child(
                 db,
-                CargoDeliveryEvidenceDeletionIntent,
-                __import__("uuid").UUID(intent_id),
+                CargoDeliveryEvidenceDeletionRequest,
+                UUID(request_id),
             )
             assert evidence is not None
+            assert deletion_request is not None
+            intent = db.scalar(select(CargoDeliveryEvidenceDeletionIntent).where(
+                CargoDeliveryEvidenceDeletionIntent.deletion_request_id == deletion_request.id,
+            ).with_for_update())
             assert intent is not None
             observed = intent.state
             if observed == "executing":
