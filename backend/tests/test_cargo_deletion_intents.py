@@ -1,4 +1,5 @@
 """Acceptance tests for durable C3 deletion intents and storage reconciliation."""
+from dataclasses import replace
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -167,8 +168,9 @@ def test_recovery_target_must_match_every_persisted_identity_field(monkeypatch):
             target=target, intent=drifted, object_key=object_key,
             operation_key="cargo-evidence-delete:v1:recovery",
         )
-    drifted_target = SimpleNamespace(**vars(target))
-    drifted_target.object_key = "cargo-delivery/org/dispatch/other-object"
+    drifted_target = replace(
+        target, object_key="cargo-delivery/org/dispatch/other-object",
+    )
     assert not object_storage.cargo_delete_target_matches_intent(
         target=drifted_target,
         intent=intent,
