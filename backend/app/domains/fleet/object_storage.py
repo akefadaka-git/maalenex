@@ -2,8 +2,12 @@
 from __future__ import annotations
 
 import uuid
+from dataclasses import dataclass
+from hashlib import sha256
 from typing import Any
 from urllib.parse import urlparse
+
+from botocore.exceptions import BotoCoreError, ClientError
 
 from app.core.config import settings
 
@@ -219,3 +223,148 @@ def verify_cargo_delivery_object(
         raise StorageOperationFailed("Private evidence storage verification failed; retry is safe.") from exc
 
     return {"content_type": content_type, "content_length": length}
+
+
+@dataclass(frozen=True, slots=True)
+class CargoDeleteTarget:
+    """Validated immutable storage target snapshot; never contains credentials."""
+
+    object_key: str
+    bucket: str
+    region: str
+    provider: str
+    endpoint_fingerprint: str
+    versioning_status: str
+
+
+@dataclass(frozen=True, slots=True)
+class CargoDeleteOutcome:
+    """Provider result. UNKNOWN must be reconciled, never blindly retried."""
+
+    outcome: str
+    request_id: str | None = None
+    version_id: str | None = None
+    error_code: str | None = None
+
+
+def prepare_cargo_delivery_delete_target(
+    *, object_key: str, carrier_organization_id: str, dispatch_id: str,
+) -> CargoDeleteTarget:
+    """Validate exact dispatch scope and refuse buckets with versioned delete semantics."""
+    expected_prefix = f"cargo-delivery/{carrier_organization_id}/{dispatch_id}/"
+    if not object_key.startswith(expected_prefix) or ".." in object_key or object_key.endswith("/"):
+        raise InvalidStoredObject("Evidence object key is not scoped to this carrier dispatch.")
+    client = _client()
+    try:
+        versioning = client.get_bucket_versioning(Bucket=settings.object_storage_bucket)
+    except Exception as exc:
+        raise StorageOperationFailed(
+            "Bucket versioning state cannot be established; deletion was not attempted.",
+        ) from exc
+    status = str(versioning.get("Status") or "Disabled")
+    if status in {"Enabled", "Suspended"}:
+        raise StorageNotConfigured(
+            "C3 deletion is disabled for versioned buckets until exact-version deletion is configured.",
+        )
+    endpoint = str(settings.object_storage_endpoint or "")
+    return CargoDeleteTarget(
+        object_key=object_key,
+        bucket=str(settings.object_storage_bucket),
+        region=str(settings.object_storage_region or ""),
+        provider="s3_compatible_unversioned",
+        endpoint_fingerprint=sha256(endpoint.encode("utf-8")).hexdigest(),
+        versioning_status=status,
+    )
+
+
+
+def cargo_delete_target_matches_intent(
+    *, target: CargoDeleteTarget, intent: Any, object_key: str, operation_key: str,
+) -> bool:
+    """Prove recovery retains the exact target and stable application operation identity."""
+    return (
+        target.object_key == object_key
+        and intent.operation_key == operation_key
+        and target.versioning_status == "Disabled"
+        and target.provider == intent.provider
+        and target.endpoint_fingerprint == intent.endpoint_fingerprint
+        and target.bucket == intent.bucket
+        and target.region == intent.region
+        and sha256(object_key.encode("utf-8")).hexdigest() == intent.object_key_digest
+    )
+
+
+def _validated_cargo_delete_client(target: CargoDeleteTarget) -> Any:
+    """Return one client bound to the original config after rechecking unversioned semantics."""
+    endpoint = str(settings.object_storage_endpoint or "")
+    if (
+        not settings.object_storage_enabled
+        or settings.object_storage_provider != "s3_compatible"
+        or target.provider != "s3_compatible_unversioned"
+        or target.endpoint_fingerprint != sha256(endpoint.encode("utf-8")).hexdigest()
+        or target.bucket != str(settings.object_storage_bucket or "")
+        or target.region != str(settings.object_storage_region or "")
+    ):
+        raise StorageNotConfigured(
+            "Storage configuration no longer matches the immutable deletion target."
+        )
+    client = _client()
+    try:
+        versioning = client.get_bucket_versioning(Bucket=target.bucket)
+    except (BotoCoreError, ClientError) as exc:
+        raise StorageOperationFailed(
+            "Bucket versioning state cannot be re-established; storage operation was not attempted."
+        ) from exc
+    current_status = str(versioning.get("Status") or "Disabled")
+    if current_status != target.versioning_status or current_status in {"Enabled", "Suspended"}:
+        raise StorageNotConfigured(
+            "Bucket versioning changed after target preparation; storage operation was not attempted."
+        )
+    return client
+
+
+
+def execute_cargo_delivery_delete(
+    *, target: CargoDeleteTarget, operation_key: str,
+) -> CargoDeleteOutcome:
+    """Issue one delete request. A transport exception is UNKNOWN, not retryable failure."""
+    if not operation_key or len(operation_key) > 160:
+        raise InvalidStoredObject("A stable deletion operation key is required.")
+    client = _validated_cargo_delete_client(target)
+    try:
+        response = client.delete_object(Bucket=target.bucket, Key=target.object_key)
+    except (BotoCoreError, ClientError) as exc:
+        response = getattr(exc, "response", None)
+        error = response.get("Error", {}).get("Code") if isinstance(response, dict) else None
+        return CargoDeleteOutcome(
+            outcome="unknown",
+            error_code=str(error or "storage_response_unknown")[:80],
+        )
+    metadata = response.get("ResponseMetadata", {}) if isinstance(response, dict) else {}
+    return CargoDeleteOutcome(
+        outcome="deleted",
+        request_id=str(metadata.get("RequestId")) if metadata.get("RequestId") else None,
+        version_id=str(response.get("VersionId")) if response.get("VersionId") else None,
+    )
+
+
+def reconcile_cargo_delivery_delete(
+    *, target: CargoDeleteTarget, operation_key: str,
+) -> CargoDeleteOutcome:
+    """Reconcile by checking the exact key; absence on an unversioned bucket is final."""
+    if not operation_key or len(operation_key) > 160:
+        raise InvalidStoredObject("A stable deletion operation key is required.")
+    client = _validated_cargo_delete_client(target)
+    try:
+        client.head_object(Bucket=target.bucket, Key=target.object_key)
+        return CargoDeleteOutcome(outcome="not_deleted")
+    except (BotoCoreError, ClientError) as exc:
+        response = getattr(exc, "response", None)
+        error = response.get("Error", {}).get("Code") if isinstance(response, dict) else None
+        status = response.get("ResponseMetadata", {}).get("HTTPStatusCode") if isinstance(response, dict) else None
+        if error in {"404", "NoSuchKey", "NotFound"} or status == 404:
+            return CargoDeleteOutcome(outcome="deleted")
+        return CargoDeleteOutcome(
+            outcome="unknown",
+            error_code=str(error or "storage_reconciliation_unknown")[:80],
+        )

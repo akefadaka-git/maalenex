@@ -13,6 +13,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -24,9 +25,12 @@ from app.domains.cargo.dispatch import CargoDispatch
 from app.domains.cargo.evidence_lifecycle import (
     CargoDeliveryEvidence, CargoDeliveryEvidenceAccessGrant,
     CargoDeliveryEvidenceClassification, CargoDeliveryEvidenceCopyInventory,
-    CargoDeliveryEvidenceDeletionRequest, CargoDeliveryEvidenceDestructionCertificate,
+    CargoDeliveryEvidenceDeletionIntent, CargoDeliveryEvidenceDeletionRequest, CargoDeliveryEvidenceDestructionCertificate,
     CargoDeliveryEvidenceHold, CargoDeliveryEvidenceRetentionPolicy,
     CargoDeliveryEvidenceRightsRequest, CargoDeliveryEvidenceTombstone,
+)
+from app.domains.cargo.deletion_decision import (
+    build_deletion_facts, evaluate_deletion,
 )
 from app.domains.cargo.governance_interlocks import (
     DPO_SUSPENSION_PREFIX, deletion_governance_blockers,
@@ -34,7 +38,9 @@ from app.domains.cargo.governance_interlocks import (
 from app.domains.fleet.object_storage import (
     InvalidStoredObject, StorageNotConfigured, StorageOperationFailed,
     create_cargo_delivery_download_url, create_cargo_delivery_upload_intent,
-    delete_cargo_delivery_object, verify_cargo_delivery_object,
+    cargo_delete_target_matches_intent, execute_cargo_delivery_delete,
+    prepare_cargo_delivery_delete_target,
+    reconcile_cargo_delivery_delete, verify_cargo_delivery_object,
 )
 from app.domains.identity.authorization import has_permission
 from app.domains.identity.models import User
@@ -172,6 +178,37 @@ def _audit(db: Session, *, context: StaffContext, evidence: CargoDeliveryEvidenc
             **(metadata_extra or {}),
         },
     )
+
+
+
+def _commit_cargo_deletion_completion(db: Session) -> None:
+    """Rollback a failed finalization commit; durable T2 intent remains recoverable."""
+    try:
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        raise
+
+
+
+def _lock_evidence_then_child(db: Session, child_model, child_id: UUID):
+    """Serialize governance mutations through the evidence parent before child locks."""
+    candidate = db.scalar(select(child_model).where(child_model.id == child_id))
+    if candidate is None:
+        return None, None
+    evidence = db.scalar(
+        select(CargoDeliveryEvidence)
+        .where(CargoDeliveryEvidence.id == candidate.evidence_id)
+        .with_for_update()
+    )
+    if evidence is None:
+        return None, None
+    child = db.scalar(
+        select(child_model).where(child_model.id == child_id).with_for_update()
+    )
+    if child is None or child.evidence_id != evidence.id:
+        return None, None
+    return evidence, child
 
 
 @router.post("/dispatches/{dispatch_id}/delivery-proof/evidence-upload-intents", status_code=201)
@@ -537,16 +574,13 @@ def review_evidence_hold(
     require_csrf(request, context)
     if not _allowed(db, context, "platform.cargo.delivery_proof.evidence.hold.review"):
         raise HTTPException(status_code=403, detail="Independent DPO hold-oversight permission is required.")
-    hold = db.scalar(select(CargoDeliveryEvidenceHold).where(
-        CargoDeliveryEvidenceHold.id == hold_id,
-    ).with_for_update())
+    evidence, hold = _lock_evidence_then_child(db, CargoDeliveryEvidenceHold, hold_id)
     if hold is None or hold.released_at is not None:
         raise HTTPException(status_code=404, detail="Active legal hold not found.")
     if hold.issued_by == context.user.id:
         raise HTTPException(status_code=409, detail="Hold issuer cannot provide the independent DPO oversight record.")
     hold.dpo_reviewed_by = context.user.id
     hold.dpo_reviewed_at = datetime.now(UTC)
-    evidence = db.get(CargoDeliveryEvidence, hold.evidence_id)
     _audit(
         db, context=context, evidence=evidence, action="hold_dpo_reviewed", outcome="success",
         reason=f"{payload.outcome}:{payload.note}",
@@ -564,9 +598,7 @@ def release_evidence_hold(
     require_csrf(request, context)
     if not _allowed(db, context, "platform.cargo.delivery_proof.evidence.hold.manage"):
         raise HTTPException(status_code=403, detail="Legal/Compliance evidence-hold permission is required.")
-    hold = db.scalar(select(CargoDeliveryEvidenceHold).where(
-        CargoDeliveryEvidenceHold.id == hold_id,
-    ).with_for_update())
+    evidence, hold = _lock_evidence_then_child(db, CargoDeliveryEvidenceHold, hold_id)
     if hold is None or hold.released_at is not None:
         raise HTTPException(status_code=404, detail="Active legal hold not found.")
     if hold.case_reference.startswith(DPO_SUSPENSION_PREFIX):
@@ -576,7 +608,6 @@ def release_evidence_hold(
     hold.released_by = context.user.id
     hold.released_at = datetime.now(UTC)
     hold.release_note = payload.note
-    evidence = db.get(CargoDeliveryEvidence, hold.evidence_id)
     evidence.lifecycle_state = (
         "attached" if evidence.delivery_proof_id
         else "verified" if evidence.verified_at is not None
@@ -627,9 +658,9 @@ def release_evidence_dpo_suspension(
     require_csrf(request, context)
     if not _allowed(db, context, "platform.cargo.delivery_proof.evidence.hold.manage"):
         raise HTTPException(status_code=403, detail="DPO suspension release permission is required.")
-    suspension = db.scalar(select(CargoDeliveryEvidenceHold).where(
-        CargoDeliveryEvidenceHold.id == suspension_id,
-    ).with_for_update())
+    evidence, suspension = _lock_evidence_then_child(
+        db, CargoDeliveryEvidenceHold, suspension_id,
+    )
     if (suspension is None or suspension.released_at is not None
             or not suspension.case_reference.startswith(DPO_SUSPENSION_PREFIX)):
         raise HTTPException(status_code=404, detail="Active DPO suspension not found.")
@@ -652,7 +683,6 @@ def release_evidence_dpo_suspension(
     suspension.released_by = context.user.id
     suspension.released_at = datetime.now(UTC)
     suspension.release_note = payload.note
-    evidence = db.get(CargoDeliveryEvidence, suspension.evidence_id)
     _audit(db, context=context, evidence=evidence, action="dpo_suspension_released",
            outcome="success", reason=payload.note)
     db.commit()
@@ -823,17 +853,24 @@ def verify_evidence_deletion_dry_run(
         raise HTTPException(status_code=409, detail="Cargo evidence deletion is disabled pending Legal/DPO/Owner approval.")
     if not _allowed(db, context, "platform.cargo.delivery_proof.evidence.deletion.verify"):
         raise HTTPException(status_code=403, detail="Independent deletion verification permission is required.")
+    candidate = db.scalar(select(CargoDeliveryEvidenceDeletionRequest).where(
+        CargoDeliveryEvidenceDeletionRequest.id == request_id,
+    ))
+    if candidate is None:
+        raise HTTPException(status_code=404, detail="Deletion request not found.")
+    evidence = db.scalar(select(CargoDeliveryEvidence).where(
+        CargoDeliveryEvidence.id == candidate.evidence_id,
+    ).with_for_update())
+    if evidence is None:
+        raise HTTPException(status_code=409, detail="Evidence is missing; verification fails closed.")
     item = db.scalar(select(CargoDeliveryEvidenceDeletionRequest).where(
         CargoDeliveryEvidenceDeletionRequest.id == request_id,
     ).with_for_update())
-    if item is None:
-        raise HTTPException(status_code=404, detail="Deletion request not found.")
+    if item is None or item.evidence_id != evidence.id:
+        raise HTTPException(status_code=409, detail="Deletion request changed during verification.")
     if item.requested_by == context.user.id:
         raise HTTPException(status_code=409, detail="Deletion verification requires a distinct person.")
-    evidence = db.scalar(select(CargoDeliveryEvidence).where(
-        CargoDeliveryEvidence.id == item.evidence_id,
-    ).with_for_update())
-    if evidence is None or _active_hold(db, evidence.id):
+    if _active_hold(db, evidence.id):
         raise HTTPException(status_code=409, detail="Evidence is missing or subject to an active legal hold.")
     governance_blockers = deletion_governance_blockers(db, evidence.id)
     if governance_blockers:
@@ -866,20 +903,25 @@ def approve_and_execute_evidence_deletion(
         raise HTTPException(status_code=409, detail="Cargo evidence deletion is disabled pending Legal/DPO/Owner approval.")
     if not _allowed(db, context, "platform.cargo.delivery_proof.evidence.delete"):
         raise HTTPException(status_code=403, detail="Platform evidence-deletion permission is required.")
+    candidate = db.scalar(select(CargoDeliveryEvidenceDeletionRequest).where(
+        CargoDeliveryEvidenceDeletionRequest.id == request_id,
+    ))
+    if candidate is None:
+        raise HTTPException(status_code=404, detail="Deletion request not found.")
+    evidence = db.scalar(select(CargoDeliveryEvidence).where(
+        CargoDeliveryEvidence.id == candidate.evidence_id,
+    ).with_for_update())
+    if evidence is None:
+        raise HTTPException(status_code=409, detail="Evidence is missing; deletion fails closed.")
     item = db.scalar(select(CargoDeliveryEvidenceDeletionRequest).where(
         CargoDeliveryEvidenceDeletionRequest.id == request_id,
     ).with_for_update())
-    if item is None:
-        raise HTTPException(status_code=404, detail="Deletion request not found.")
+    if item is None or item.evidence_id != evidence.id:
+        raise HTTPException(status_code=409, detail="Deletion request changed during approval.")
     if item.status == "completed":
         return {"deletion_request_id": str(item.id), "status": "completed"}
     if item.status not in {"requested", "failed"} or item.requested_by == context.user.id or item.verified_by is None or item.verified_by == context.user.id:
         raise HTTPException(status_code=409, detail="Approval requires distinct requester, verifier and approver identities.")
-    evidence = db.scalar(select(CargoDeliveryEvidence).where(
-        CargoDeliveryEvidence.id == item.evidence_id,
-    ).with_for_update())
-    if evidence is None:
-        raise HTTPException(status_code=409, detail="Evidence is missing; deletion fails closed.")
     if _active_hold(db, evidence.id):
         raise HTTPException(status_code=409, detail="Active legal hold prevents deletion.")
     governance_blockers = deletion_governance_blockers(db, evidence.id)
@@ -899,24 +941,290 @@ def approve_and_execute_evidence_deletion(
     primary_copy = next((copy for copy in copies if copy.copy_class == "primary" and copy.lifecycle_status == "present"), None)
     if primary_copy is None:
         raise HTTPException(status_code=409, detail="Primary evidence copy is not in a verified present state.")
-    item.approved_by = context.user.id
-    item.approved_at = datetime.now(UTC)
-    item.executed_by = context.user.id
+    # Rebuild the complete decision snapshot from current persisted facts at
+    # the final storage boundary. Earlier dry-run/approval checks are not authority.
+    decision_facts = build_deletion_facts(
+        db,
+        evidence=evidence,
+        deletion_request=item,
+        approver_id=context.user.id,
+        now=datetime.now(UTC),
+        deletion_enabled=settings.cargo_evidence_deletion_enabled,
+    )
+    if decision_facts is None:
+        raise HTTPException(status_code=409, detail="Deletion decision input is unavailable; deletion fails closed.")
+    decision = evaluate_deletion(decision_facts)
+    if not decision.allowed:
+        _audit(
+            db, context=context, evidence=evidence, action="deletion_decision_denied",
+            outcome="denied", reason=decision.decision_code,
+            metadata_extra={
+                "policy_version": decision.policy_version,
+                "retention_policy_version": policy.version,
+                "decision_code": decision.decision_code,
+                "reason_codes": list(decision.reason_codes),
+            },
+        )
+        db.commit()
+        raise HTTPException(
+            status_code=409,
+            detail="Unified deletion decision blocked execution: "
+            + ", ".join(decision.reason_codes) + ".",
+        )
     try:
-        delete_cargo_delivery_object(
+        target = prepare_cargo_delivery_delete_target(
             object_key=evidence.object_key,
             carrier_organization_id=str(evidence.carrier_organization_id),
             dispatch_id=str(evidence.dispatch_id),
         )
     except (StorageOperationFailed, StorageNotConfigured) as exc:
-        item.status = "failed"
-        item.failure_code = "storage_unavailable"
-        evidence.deletion_failure_code = item.failure_code
-        _audit(db, context=context, evidence=evidence, action="deletion_failed", outcome="failure")
+        _audit(
+            db, context=context, evidence=evidence, action="deletion_recovery_required",
+            outcome="blocked", reason="storage_target_not_provable",
+        )
         db.commit()
-        raise HTTPException(status_code=503, detail="Storage deletion failed; the request remains retryable.") from exc
+        raise HTTPException(
+            status_code=503,
+            detail="Storage target safety could not be established; no deletion was attempted.",
+        ) from exc
+
+    operation_key = f"cargo-evidence-delete:v1:{item.id}"
+    intent = db.scalar(select(CargoDeliveryEvidenceDeletionIntent).where(
+        CargoDeliveryEvidenceDeletionIntent.deletion_request_id == item.id,
+    ).with_for_update())
+    now = datetime.now(UTC)
+    if intent is None:
+        intent = CargoDeliveryEvidenceDeletionIntent(
+            deletion_request_id=item.id,
+            operation_key=operation_key,
+            state="prepared",
+            provider=target.provider,
+            endpoint_fingerprint=target.endpoint_fingerprint,
+            bucket=target.bucket,
+            region=target.region,
+            object_key_digest=sha256(evidence.object_key.encode("utf-8")).hexdigest(),
+            decision_version=decision.policy_version,
+            decision_fingerprint=sha256(repr(decision_facts).encode("utf-8")).hexdigest(),
+            attempt_count=0,
+            storage_outcome="unknown",
+            prepared_at=now,
+        )
+        db.add(intent)
+        item.approved_by = context.user.id
+        item.approved_at = now
+        item.executed_by = context.user.id
+        _audit(
+            db, context=context, evidence=evidence, action="deletion_intent_prepared",
+            outcome="success", metadata_extra={"operation_key": operation_key},
+        )
+        db.commit()
+        # T1 is durable before a worker may issue the storage request.
+        evidence = db.scalar(select(CargoDeliveryEvidence).where(
+            CargoDeliveryEvidence.id == candidate.evidence_id,
+        ).with_for_update())
+        item = db.scalar(select(CargoDeliveryEvidenceDeletionRequest).where(
+            CargoDeliveryEvidenceDeletionRequest.id == request_id,
+        ).with_for_update())
+        intent = db.scalar(select(CargoDeliveryEvidenceDeletionIntent).where(
+            CargoDeliveryEvidenceDeletionIntent.deletion_request_id == request_id,
+        ).with_for_update())
+        if evidence is None or item is None or intent is None:
+            raise HTTPException(status_code=409, detail="Deletion intent could not be reloaded safely.")
+
+    if intent.state == "completed":
+        return {"deletion_request_id": str(item.id), "status": "completed"}
+    if intent.state == "manual_review":
+        return {
+            "deletion_request_id": str(item.id),
+            "status": "manual_review",
+            "storage_outcome": intent.storage_outcome,
+        }
+    if intent.state == "cancelled":
+        raise HTTPException(status_code=409, detail="This deletion intent is terminally cancelled.")
+    if intent.state not in {
+        "prepared", "executing", "outcome_unknown",
+        "confirmed_not_deleted", "confirmed_deleted",
+    }:
+        raise HTTPException(status_code=409, detail="Unknown deletion intent state; manual review is required.")
+    if not cargo_delete_target_matches_intent(
+        target=target, intent=intent, object_key=evidence.object_key,
+        operation_key=operation_key,
+    ):
+        intent.state = "manual_review"
+        intent.storage_outcome = "unknown"
+        intent.last_error_code = "storage_target_mismatch"
+        intent.lease_owner = None
+        intent.lease_expires_at = None
+        _audit(
+            db, context=context, evidence=evidence,
+            action="deletion_recovery_required", outcome="blocked",
+            reason="storage_target_mismatch",
+        )
+        db.commit()
+        return {
+            "deletion_request_id": str(item.id),
+            "status": "manual_review",
+            "storage_outcome": "unknown",
+        }
+    if intent.state == "executing":
+        if intent.lease_expires_at is not None and intent.lease_expires_at > now:
+            return {"deletion_request_id": str(item.id), "status": "executing"}
+        # An expired lease is not evidence that the provider was never called.
+        reconciled = reconcile_cargo_delivery_delete(target=target, operation_key=operation_key)
+        intent.reconciled_at = datetime.now(UTC)
+        intent.lease_owner = None
+        intent.lease_expires_at = None
+        if reconciled.outcome == "deleted":
+            intent.state = "confirmed_deleted"
+            intent.storage_outcome = "deleted"
+            intent.storage_request_id = reconciled.request_id
+        elif reconciled.outcome == "not_deleted":
+            intent.state = "confirmed_not_deleted"
+            intent.storage_outcome = "not_deleted"
+        else:
+            intent.state = "manual_review"
+            intent.storage_outcome = "unknown"
+            intent.last_error_code = reconciled.error_code or "reconciliation_unknown"
+            _audit(
+                db, context=context, evidence=evidence,
+                action="deletion_recovery_required", outcome="blocked",
+                reason=intent.last_error_code,
+            )
+            db.commit()
+            return {"deletion_request_id": str(item.id), "status": "manual_review"}
+
+    if intent.state == "outcome_unknown":
+        reconciled = reconcile_cargo_delivery_delete(target=target, operation_key=operation_key)
+        intent.reconciled_at = datetime.now(UTC)
+        if reconciled.outcome == "deleted":
+            intent.state = "confirmed_deleted"
+            intent.storage_outcome = "deleted"
+        elif reconciled.outcome == "not_deleted":
+            intent.state = "confirmed_not_deleted"
+            intent.storage_outcome = "not_deleted"
+        else:
+            intent.state = "manual_review"
+            intent.last_error_code = reconciled.error_code or "reconciliation_unknown"
+            _audit(
+                db, context=context, evidence=evidence,
+                action="deletion_recovery_required", outcome="blocked",
+                reason=intent.last_error_code,
+            )
+            db.commit()
+            return {"deletion_request_id": str(item.id), "status": "manual_review"}
+
+    if intent.state == "confirmed_deleted":
+        outcome = None
+    else:
+        # A confirmed-not-deleted result may be retried only after this request's
+        # fresh C3 decision has passed above.
+        intent.state = "executing"
+        intent.storage_outcome = "unknown"
+        intent.attempt_count += 1
+        intent.lease_owner = str(context.user.id)
+        intent.lease_expires_at = datetime.now(UTC) + timedelta(minutes=2)
+        intent.started_at = intent.started_at or datetime.now(UTC)
+        intent.decision_version = decision.policy_version
+        intent.decision_fingerprint = sha256(repr(decision_facts).encode("utf-8")).hexdigest()
+        db.commit()  # T2 claim is durable before the storage call.
+
+        # Re-lock in universal order and rebuild the decision at the final boundary.
+        evidence = db.scalar(select(CargoDeliveryEvidence).where(
+            CargoDeliveryEvidence.id == candidate.evidence_id,
+        ).with_for_update())
+        item = db.scalar(select(CargoDeliveryEvidenceDeletionRequest).where(
+            CargoDeliveryEvidenceDeletionRequest.id == request_id,
+        ).with_for_update())
+        intent = db.scalar(select(CargoDeliveryEvidenceDeletionIntent).where(
+            CargoDeliveryEvidenceDeletionIntent.deletion_request_id == request_id,
+        ).with_for_update())
+        if evidence is None or item is None or intent is None:
+            raise HTTPException(status_code=409, detail="Execution intent could not be re-locked safely.")
+        policy = _active_policy(db, evidence.retention_policy_version)
+        copies = db.scalars(select(CargoDeliveryEvidenceCopyInventory).where(
+            CargoDeliveryEvidenceCopyInventory.evidence_id == evidence.id,
+        ).order_by(CargoDeliveryEvidenceCopyInventory.id).with_for_update()).all()
+        primary_copy = next((
+            copy for copy in copies
+            if copy.copy_class == "primary" and copy.lifecycle_status == "present"
+        ), None)
+        if policy is None or primary_copy is None:
+            intent.state = "cancelled"
+            intent.lease_owner = None
+            intent.lease_expires_at = None
+            db.commit()
+            raise HTTPException(status_code=409, detail="Fresh policy or primary-copy validation failed.")
+        decision_facts = build_deletion_facts(
+            db, evidence=evidence, deletion_request=item,
+            approver_id=context.user.id, now=datetime.now(UTC),
+            deletion_enabled=settings.cargo_evidence_deletion_enabled,
+        )
+        decision = evaluate_deletion(decision_facts) if decision_facts is not None else None
+        if decision is None or not decision.allowed:
+            intent.state = "cancelled"
+            intent.lease_owner = None
+            intent.lease_expires_at = None
+            _audit(
+                db, context=context, evidence=evidence, action="deletion_decision_denied",
+                outcome="denied",
+                reason=decision.decision_code if decision else "decision_input_invalid",
+            )
+            db.commit()
+            raise HTTPException(status_code=409, detail="Fresh C3 decision blocked storage execution.")
+        outcome = execute_cargo_delivery_delete(target=target, operation_key=operation_key)
+        if outcome.outcome == "unknown":
+            outcome = reconcile_cargo_delivery_delete(target=target, operation_key=operation_key)
+        if outcome.outcome == "unknown":
+            intent.state = "outcome_unknown"
+            intent.storage_outcome = "unknown"
+            intent.last_error_code = outcome.error_code or "storage_response_unknown"
+            intent.lease_owner = None
+            intent.lease_expires_at = None
+            _audit(
+                db, context=context, evidence=evidence,
+                action="deletion_outcome_unknown", outcome="unknown",
+                reason=intent.last_error_code,
+                metadata_extra={"operation_key": operation_key},
+            )
+            db.commit()
+            return {"deletion_request_id": str(item.id), "status": "outcome_unknown"}
+        if outcome.outcome == "not_deleted":
+            intent.state = "confirmed_not_deleted"
+            intent.storage_outcome = "not_deleted"
+            intent.last_error_code = outcome.error_code
+            intent.lease_owner = None
+            intent.lease_expires_at = None
+            item.status = "failed"
+            item.failure_code = "storage_confirmed_not_deleted"
+            evidence.deletion_failure_code = item.failure_code
+            _audit(
+                db, context=context, evidence=evidence,
+                action="deletion_failed", outcome="failure",
+                reason="storage_confirmed_not_deleted",
+            )
+            db.commit()
+            raise HTTPException(
+                status_code=503,
+                detail="Storage confirmed the object remains present; a fresh C3 approval is required before retry.",
+            )
+        intent.state = "confirmed_deleted"
+        intent.storage_outcome = "deleted"
+        intent.storage_request_id = outcome.request_id
+        intent.object_version_id = outcome.version_id
+        intent.reconciled_at = datetime.now(UTC)
+        intent.lease_owner = None
+        intent.lease_expires_at = None
+
+    item.approved_by = item.approved_by or context.user.id
+    item.approved_at = item.approved_at or datetime.now(UTC)
+    item.executed_by = context.user.id
     item.status = "completed"
     item.completed_at = datetime.now(UTC)
+    intent.state = "completed"
+    intent.storage_outcome = "deleted"
+    intent.completed_at = item.completed_at
+    intent.lease_owner = None
+    intent.lease_expires_at = None
     primary_copy.lifecycle_status = "deleted"
     primary_copy.last_verified_at = item.completed_at
     evidence.storage_deleted_at = item.completed_at
@@ -951,6 +1259,15 @@ def approve_and_execute_evidence_deletion(
     ))
     evidence.lifecycle_state = "deleted"
     evidence.deletion_failure_code = None
-    _audit(db, context=context, evidence=evidence, action="deletion_completed", outcome="success")
-    db.commit()
+    _audit(
+        db, context=context, evidence=evidence, action="deletion_completed",
+        outcome="success",
+        metadata_extra={
+            "policy_version": decision.policy_version,
+            "retention_policy_version": policy.version,
+            "decision_code": decision.decision_code,
+            "reason_codes": list(decision.reason_codes),
+        },
+    )
+    _commit_cargo_deletion_completion(db)
     return {"deletion_request_id": str(item.id), "status": "completed", "evidence_metadata_preserved": True}
