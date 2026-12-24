@@ -325,7 +325,7 @@ def test_final_deletion_audit_records_policy_and_decision_tuple(monkeypatch, blo
     audit_events = []
     storage_calls = []
     db = SimpleNamespace(
-        scalar=lambda statement: next(iter((item, evidence))) if False else None,
+        scalar=lambda statement: None,
         scalars=lambda statement: SimpleNamespace(all=lambda: [primary]),
         add=lambda value: None, flush=lambda: None,
         commit=lambda: commits.append(True),
