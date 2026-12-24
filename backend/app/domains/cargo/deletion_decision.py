@@ -155,6 +155,7 @@ def build_deletion_facts(
             CargoDeliveryEvidenceClassification.id.desc(),
         )
         .limit(1)
+        .with_for_update()
     )
     assessment = db.scalar(
         select(CargoDeliveryEvidenceRetentionAssessment)
@@ -165,6 +166,7 @@ def build_deletion_facts(
             CargoDeliveryEvidenceRetentionAssessment.id.desc(),
         )
         .limit(1)
+        .with_for_update()
     )
     policy = None
     if evidence.retention_policy_version:
@@ -172,13 +174,13 @@ def build_deletion_facts(
             select(CargoDeliveryEvidenceRetentionPolicy).where(
                 CargoDeliveryEvidenceRetentionPolicy.version == evidence.retention_policy_version,
                 CargoDeliveryEvidenceRetentionPolicy.status == "active",
-            )
+            ).with_for_update()
         )
     holds = db.scalars(
         select(CargoDeliveryEvidenceHold).where(
             CargoDeliveryEvidenceHold.evidence_id == evidence.id,
             CargoDeliveryEvidenceHold.released_at.is_(None),
-        )
+        ).with_for_update()
     ).all()
     copies = db.scalars(
         select(CargoDeliveryEvidenceCopyInventory)
