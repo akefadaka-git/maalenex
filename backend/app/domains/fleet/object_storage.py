@@ -362,7 +362,9 @@ def reconcile_cargo_delivery_delete(
         response = getattr(exc, "response", None)
         error = response.get("Error", {}).get("Code") if isinstance(response, dict) else None
         status = response.get("ResponseMetadata", {}).get("HTTPStatusCode") if isinstance(response, dict) else None
-        if error in {"404", "NoSuchKey", "NotFound"} or status == 404:
+        # Only the provider's explicit exact-key absence code proves deletion.
+        # HTTP 404 alone may describe a missing bucket or endpoint resource.
+        if error == "NoSuchKey" and status == 404:
             return CargoDeleteOutcome(outcome="deleted")
         return CargoDeleteOutcome(
             outcome="unknown",

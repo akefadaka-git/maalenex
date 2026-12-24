@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feat/cargo-c3-deletion-decision
+      - feat/c3-concurrency-idempotency
     paths:
       - .github/workflows/c3-exact-sha-deletion-acceptance.yml
       - backend/app/jobs/cargo_evidence_cleanup.py
@@ -14,7 +15,9 @@ on:
       - backend/app/routers/cargo_evidence_lifecycle.py
       - backend/migrations/versions/0031_cargo_deletion_execution_intents.py
       - backend/tests/test_cargo_deletion_intents.py
+      - backend/tests/test_postgres_cargo_deletion_concurrency.py
       - backend/tests/test_cargo_deletion_decision.py
+      - backend/tests/test_cargo_storage_provider_contract.py
       - backend/tests/test_cargo_deletion_facts_adapter.py
       - backend/tests/test_cargo_deletion_intent_migration.py
       - backend/tests/test_cargo_governance_interlocks.py
@@ -54,6 +57,7 @@ jobs:
       APP_ENV: test
       SYNTHETIC_DATA_ONLY: "true"
       DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/maalenex_dev
+      RUN_POSTGRES_INTEGRATION: "1"
     steps:
       - name: Checkout exact commit
         uses: actions/checkout@v4
@@ -77,8 +81,10 @@ jobs:
         run: >-
           pytest -q
           tests/test_cargo_deletion_decision.py
+          tests/test_cargo_storage_provider_contract.py
           tests/test_cargo_deletion_facts_adapter.py
           tests/test_cargo_deletion_intents.py
+          tests/test_postgres_cargo_deletion_concurrency.py
           tests/test_cargo_deletion_intent_migration.py
           tests/test_cargo_governance_interlocks.py
           tests/test_cargo_evidence_lifecycle_routes.py
@@ -95,7 +101,9 @@ jobs:
           app/routers/cargo_evidence_lifecycle.py
           migrations/versions/0031_cargo_deletion_execution_intents.py
           tests/test_cargo_deletion_intents.py
+          tests/test_postgres_cargo_deletion_concurrency.py
           tests/test_cargo_deletion_decision.py
+          tests/test_cargo_storage_provider_contract.py
           tests/test_cargo_deletion_facts_adapter.py
           tests/test_cargo_deletion_intent_migration.py
           tests/test_cargo_governance_interlocks.py

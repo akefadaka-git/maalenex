@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -188,6 +188,53 @@ def _commit_cargo_deletion_completion(db: Session) -> None:
     except SQLAlchemyError:
         db.rollback()
         raise
+
+
+def _claim_cargo_deletion_execution(
+    db: Session, *, intent_id: UUID, lease_owner: str, now: datetime,
+    lease_duration: timedelta = timedelta(minutes=2),
+) -> bool:
+    """Atomically claim a prepared intent; only one independent transaction can win."""
+    result = db.execute(
+        update(CargoDeliveryEvidenceDeletionIntent)
+        .where(
+            CargoDeliveryEvidenceDeletionIntent.id == intent_id,
+            CargoDeliveryEvidenceDeletionIntent.state == "prepared",
+            CargoDeliveryEvidenceDeletionIntent.lease_owner.is_(None),
+            CargoDeliveryEvidenceDeletionIntent.lease_expires_at.is_(None),
+        )
+        .values(
+            state="executing",
+            storage_outcome="unknown",
+            attempt_count=CargoDeliveryEvidenceDeletionIntent.attempt_count + 1,
+            lease_owner=lease_owner,
+            lease_expires_at=now + lease_duration,
+            started_at=func.coalesce(CargoDeliveryEvidenceDeletionIntent.started_at, now),
+        )
+    )
+    return result.rowcount == 1
+
+
+def _resolve_ambiguous_cargo_deletion(
+    intent: CargoDeliveryEvidenceDeletionIntent, outcome, *, now: datetime,
+) -> bool:
+    """Resolve ambiguity conservatively; only confirmed absence permits completion."""
+    intent.reconciled_at = now
+    intent.lease_owner = None
+    intent.lease_expires_at = None
+    if outcome.outcome == "deleted":
+        intent.state = "confirmed_deleted"
+        intent.storage_outcome = "deleted"
+        intent.storage_request_id = outcome.request_id
+        return True
+    intent.state = "manual_review"
+    intent.storage_outcome = "not_deleted" if outcome.outcome == "not_deleted" else "unknown"
+    intent.last_error_code = (
+        outcome.error_code
+        or ("storage_object_present_after_ambiguous_delete"
+            if outcome.outcome == "not_deleted" else "reconciliation_unknown")
+    )
+    return False
 
 
 
@@ -1069,64 +1116,77 @@ def approve_and_execute_evidence_deletion(
     if intent.state == "executing":
         if intent.lease_expires_at is not None and intent.lease_expires_at > now:
             return {"deletion_request_id": str(item.id), "status": "executing"}
-        # An expired lease is not evidence that the provider was never called.
+        # A lease expiry cannot prove that an earlier provider request is no
+        # longer in flight. Reconcile once; a present or unknown object enters
+        # manual review rather than issuing a potentially duplicate DELETE.
         reconciled = reconcile_cargo_delivery_delete(target=target, operation_key=operation_key)
-        intent.reconciled_at = datetime.now(UTC)
-        intent.lease_owner = None
-        intent.lease_expires_at = None
-        if reconciled.outcome == "deleted":
-            intent.state = "confirmed_deleted"
-            intent.storage_outcome = "deleted"
-            intent.storage_request_id = reconciled.request_id
-        elif reconciled.outcome == "not_deleted":
-            intent.state = "confirmed_not_deleted"
-            intent.storage_outcome = "not_deleted"
-        else:
-            intent.state = "manual_review"
-            intent.storage_outcome = "unknown"
-            intent.last_error_code = reconciled.error_code or "reconciliation_unknown"
+        if not _resolve_ambiguous_cargo_deletion(intent, reconciled, now=datetime.now(UTC)):
             _audit(
                 db, context=context, evidence=evidence,
                 action="deletion_recovery_required", outcome="blocked",
                 reason=intent.last_error_code,
             )
             db.commit()
-            return {"deletion_request_id": str(item.id), "status": "manual_review"}
+            return {
+                "deletion_request_id": str(item.id),
+                "status": "manual_review",
+                "storage_outcome": intent.storage_outcome,
+            }
 
     if intent.state == "outcome_unknown":
         reconciled = reconcile_cargo_delivery_delete(target=target, operation_key=operation_key)
-        intent.reconciled_at = datetime.now(UTC)
-        if reconciled.outcome == "deleted":
-            intent.state = "confirmed_deleted"
-            intent.storage_outcome = "deleted"
-        elif reconciled.outcome == "not_deleted":
-            intent.state = "confirmed_not_deleted"
-            intent.storage_outcome = "not_deleted"
-        else:
-            intent.state = "manual_review"
-            intent.last_error_code = reconciled.error_code or "reconciliation_unknown"
+        if not _resolve_ambiguous_cargo_deletion(intent, reconciled, now=datetime.now(UTC)):
             _audit(
                 db, context=context, evidence=evidence,
                 action="deletion_recovery_required", outcome="blocked",
                 reason=intent.last_error_code,
             )
             db.commit()
-            return {"deletion_request_id": str(item.id), "status": "manual_review"}
+            return {
+                "deletion_request_id": str(item.id),
+                "status": "manual_review",
+                "storage_outcome": intent.storage_outcome,
+            }
+
+    if intent.state == "confirmed_not_deleted":
+        # This state records an earlier ambiguous provider result. It is not
+        # proof that the original request can no longer complete.
+        intent.state = "manual_review"
+        intent.lease_owner = None
+        intent.lease_expires_at = None
+        intent.last_error_code = "retry_refused_after_ambiguous_provider_outcome"
+        _audit(
+            db, context=context, evidence=evidence,
+            action="deletion_recovery_required", outcome="blocked",
+            reason=intent.last_error_code,
+        )
+        db.commit()
+        return {
+            "deletion_request_id": str(item.id),
+            "status": "manual_review",
+            "storage_outcome": intent.storage_outcome,
+        }
 
     if intent.state == "confirmed_deleted":
         outcome = None
     else:
         # A confirmed-not-deleted result may be retried only after this request's
         # fresh C3 decision has passed above.
-        intent.state = "executing"
-        intent.storage_outcome = "unknown"
-        intent.attempt_count += 1
-        intent.lease_owner = str(context.user.id)
-        intent.lease_expires_at = datetime.now(UTC) + timedelta(minutes=2)
-        intent.started_at = intent.started_at or datetime.now(UTC)
+        claim_time = datetime.now(UTC)
+        if not _claim_cargo_deletion_execution(
+            db,
+            intent_id=intent.id,
+            lease_owner=str(context.user.id),
+            now=claim_time,
+        ):
+            db.rollback()
+            raise HTTPException(
+                status_code=409,
+                detail="Deletion execution was claimed concurrently; refresh the request status.",
+            )
         intent.decision_version = decision.policy_version
         intent.decision_fingerprint = sha256(repr(decision_facts).encode("utf-8")).hexdigest()
-        db.commit()  # T2 claim is durable before the storage call.
+        db.commit()  # T2 atomic claim is durable before the storage call.
 
         # Re-lock in universal order and rebuild the decision at the final boundary.
         evidence = db.scalar(select(CargoDeliveryEvidence).where(
@@ -1174,39 +1234,23 @@ def approve_and_execute_evidence_deletion(
         outcome = execute_cargo_delivery_delete(target=target, operation_key=operation_key)
         if outcome.outcome == "unknown":
             outcome = reconcile_cargo_delivery_delete(target=target, operation_key=operation_key)
-        if outcome.outcome == "unknown":
-            intent.state = "outcome_unknown"
-            intent.storage_outcome = "unknown"
-            intent.last_error_code = outcome.error_code or "storage_response_unknown"
-            intent.lease_owner = None
-            intent.lease_expires_at = None
+        # Only the explicit, validated provider success value may authorize
+        # destructive finalization. Unknown future/malformed adapter values
+        # are treated as ambiguous and sent to manual review.
+        if outcome.outcome != "deleted":
+            _resolve_ambiguous_cargo_deletion(intent, outcome, now=datetime.now(UTC))
             _audit(
                 db, context=context, evidence=evidence,
-                action="deletion_outcome_unknown", outcome="unknown",
+                action="deletion_recovery_required", outcome="blocked",
                 reason=intent.last_error_code,
                 metadata_extra={"operation_key": operation_key},
             )
             db.commit()
-            return {"deletion_request_id": str(item.id), "status": "outcome_unknown"}
-        if outcome.outcome == "not_deleted":
-            intent.state = "confirmed_not_deleted"
-            intent.storage_outcome = "not_deleted"
-            intent.last_error_code = outcome.error_code
-            intent.lease_owner = None
-            intent.lease_expires_at = None
-            item.status = "failed"
-            item.failure_code = "storage_confirmed_not_deleted"
-            evidence.deletion_failure_code = item.failure_code
-            _audit(
-                db, context=context, evidence=evidence,
-                action="deletion_failed", outcome="failure",
-                reason="storage_confirmed_not_deleted",
-            )
-            db.commit()
-            raise HTTPException(
-                status_code=503,
-                detail="Storage confirmed the object remains present; a fresh C3 approval is required before retry.",
-            )
+            return {
+                "deletion_request_id": str(item.id),
+                "status": "manual_review",
+                "storage_outcome": intent.storage_outcome,
+            }
         intent.state = "confirmed_deleted"
         intent.storage_outcome = "deleted"
         intent.storage_request_id = outcome.request_id
