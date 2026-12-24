@@ -1234,7 +1234,10 @@ def approve_and_execute_evidence_deletion(
         outcome = execute_cargo_delivery_delete(target=target, operation_key=operation_key)
         if outcome.outcome == "unknown":
             outcome = reconcile_cargo_delivery_delete(target=target, operation_key=operation_key)
-        if outcome.outcome in {"unknown", "not_deleted"}:
+        # Only the explicit, validated provider success value may authorize
+        # destructive finalization. Unknown future/malformed adapter values
+        # are treated as ambiguous and sent to manual review.
+        if outcome.outcome != "deleted":
             _resolve_ambiguous_cargo_deletion(intent, outcome, now=datetime.now(UTC))
             _audit(
                 db, context=context, evidence=evidence,
