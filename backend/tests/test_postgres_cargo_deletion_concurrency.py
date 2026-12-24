@@ -6,7 +6,7 @@ from threading import Barrier
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app.db.session import SessionLocal
 from app.domains.cargo.dispatch import CargoDispatch
@@ -24,6 +24,9 @@ pytestmark = pytest.mark.skipif(
     os.environ.get("RUN_POSTGRES_INTEGRATION") != "1",
     reason="Requires the isolated PostgreSQL CI service.",
 )
+
+
+_SEEDED_BATCHES: list[dict[str, object]] = []
 
 
 def _seed_intents(*, count: int, initial_state: str = "prepared") -> list[tuple[str, str]]:
@@ -67,6 +70,7 @@ def _seed_intents(*, count: int, initial_state: str = "prepared") -> list[tuple[
         db.flush()
 
         intent_ids = []
+        evidence_ids = []
         for _ in range(count):
             evidence = CargoDeliveryEvidence(
                 carrier_organization_id=organization.id,
@@ -77,6 +81,7 @@ def _seed_intents(*, count: int, initial_state: str = "prepared") -> list[tuple[
             )
             db.add(evidence)
             db.flush()
+            evidence_ids.append(str(evidence.id))
             deletion_request = CargoDeliveryEvidenceDeletionRequest(
                 evidence_id=evidence.id,
                 requested_by=user.id,
@@ -110,7 +115,54 @@ def _seed_intents(*, count: int, initial_state: str = "prepared") -> list[tuple[
             db.flush()
             intent_ids.append((str(intent.id), str(deletion_request.id)))
         db.commit()
+        _SEEDED_BATCHES.append({
+            "organization_id": str(organization.id),
+            "user_id": str(user.id),
+            "consignment_id": str(consignment.id),
+            "dispatch_id": str(dispatch.id),
+            "evidence_ids": evidence_ids,
+            "request_ids": [request_id for _intent_id, request_id in intent_ids],
+            "intent_ids": [intent_id for intent_id, _request_id in intent_ids],
+        })
         return intent_ids
+
+
+@pytest.fixture(autouse=True)
+def cleanup_c3_synthetic_rows():
+    batch_offset = len(_SEEDED_BATCHES)
+    yield
+    batches = _SEEDED_BATCHES[batch_offset:]
+    del _SEEDED_BATCHES[batch_offset:]
+    if not batches:
+        return
+    with SessionLocal() as db:
+        for batch in batches:
+            db.execute(delete(CargoDeliveryEvidenceDeletionIntent).where(
+                CargoDeliveryEvidenceDeletionIntent.id.in_(
+                    [UUID(value) for value in batch["intent_ids"]]
+                )
+            ))
+            db.execute(delete(CargoDeliveryEvidenceDeletionRequest).where(
+                CargoDeliveryEvidenceDeletionRequest.id.in_(
+                    [UUID(value) for value in batch["request_ids"]]
+                )
+            ))
+            db.execute(delete(CargoDeliveryEvidence).where(
+                CargoDeliveryEvidence.id.in_(
+                    [UUID(value) for value in batch["evidence_ids"]]
+                )
+            ))
+            db.execute(delete(CargoDispatch).where(
+                CargoDispatch.id == UUID(batch["dispatch_id"])
+            ))
+            db.execute(delete(CargoConsignment).where(
+                CargoConsignment.id == UUID(batch["consignment_id"])
+            ))
+            db.execute(delete(User).where(User.id == UUID(batch["user_id"])))
+            db.execute(delete(Organization).where(
+                Organization.id == UUID(batch["organization_id"])
+            ))
+        db.commit()
 
 
 def test_postgres_only_one_of_two_independent_execution_claims_wins_ten_times():
