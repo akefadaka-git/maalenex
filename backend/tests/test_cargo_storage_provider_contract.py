@@ -155,6 +155,28 @@ def test_reconcile_treats_exact_key_404_as_deleted(monkeypatch):
     assert client.headed == [("synthetic-private", _target().object_key)]
 
 
+def test_reconcile_treats_bucket_and_ambiguous_404_as_unknown(monkeypatch):
+    # A 404 is not sufficient: only NoSuchKey proves absence of this exact object.
+    errors = (
+        _client_error("NoSuchBucket", 404),
+        _client_error("404", 404),
+        _client_error("NotFound", 404),
+        ClientError(
+            {"Error": {"Message": "resource not found"}, "ResponseMetadata": {"HTTPStatusCode": 404}},
+            "SyntheticOperation",
+        ),
+    )
+    for error in errors:
+        client = ContractS3(head_error=error)
+        _configure(monkeypatch, client)
+        result = object_storage.reconcile_cargo_delivery_delete(
+            target=_target(), operation_key="op-123",
+        )
+        assert result.outcome == "unknown"
+        assert client.headed == [("synthetic-private", _target().object_key)]
+        assert client.deleted == []
+
+
 def test_reconcile_treats_present_exact_key_as_not_deleted(monkeypatch):
     client = ContractS3()
     _configure(monkeypatch, client)
