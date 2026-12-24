@@ -12,10 +12,13 @@ from app.db.session import SessionLocal
 from app.domains.cargo.dispatch import CargoDispatch
 from app.domains.cargo.evidence_lifecycle import (
     CargoDeliveryEvidence,
+    CargoDeliveryEvidenceClassification,
     CargoDeliveryEvidenceCopyInventory,
     CargoDeliveryEvidenceDeletionIntent,
     CargoDeliveryEvidenceDeletionRequest,
     CargoDeliveryEvidenceDestructionCertificate,
+    CargoDeliveryEvidenceHold,
+    CargoDeliveryEvidenceRightsRequest,
     CargoDeliveryEvidenceTombstone,
 )
 from app.domains.cargo.models import CargoConsignment
@@ -188,10 +191,18 @@ def cleanup_c3_synthetic_rows():
                     [UUID(value) for value in batch["request_ids"]]
                 )
             ))
+            evidence_ids = [UUID(value) for value in batch["evidence_ids"]]
+            db.execute(delete(CargoDeliveryEvidenceClassification).where(
+                CargoDeliveryEvidenceClassification.evidence_id.in_(evidence_ids)
+            ))
+            db.execute(delete(CargoDeliveryEvidenceHold).where(
+                CargoDeliveryEvidenceHold.evidence_id.in_(evidence_ids)
+            ))
+            db.execute(delete(CargoDeliveryEvidenceRightsRequest).where(
+                CargoDeliveryEvidenceRightsRequest.evidence_id.in_(evidence_ids)
+            ))
             db.execute(delete(CargoDeliveryEvidenceCopyInventory).where(
-                CargoDeliveryEvidenceCopyInventory.evidence_id.in_(
-                    [UUID(value) for value in batch["evidence_ids"]]
-                )
+                CargoDeliveryEvidenceCopyInventory.evidence_id.in_(evidence_ids)
             ))
             db.execute(delete(CargoDeliveryEvidence).where(
                 CargoDeliveryEvidence.id.in_(
@@ -691,3 +702,142 @@ def test_postgres_concurrent_approval_endpoint_executes_one_synthetic_delete(mon
         assert primary_copy is not None and primary_copy.lifecycle_status == "deleted"
         assert tombstones == 1
         assert certificates == 1
+
+
+def test_postgres_concurrent_dpo_suspension_cannot_cross_delete_boundary(monkeypatch):
+    """A governance mutation racing the final storage boundary must serialize on evidence."""
+    from types import SimpleNamespace
+    import time
+
+    _intent_id, request_id = _seed_intents(count=1)[0]
+    batch = _SEEDED_BATCHES[-1]
+    evidence_id = UUID(batch["evidence_ids"][0])
+    approver_id = UUID(batch["approver_id"])
+    requester_id = UUID(batch["user_ids"][0])
+    now = datetime.now(UTC)
+    with SessionLocal() as db:
+        db.add(CargoDeliveryEvidenceClassification(
+            evidence_id=evidence_id,
+            classification_version=f"c3-race-{uuid4().hex[:16]}",
+            personal_data_overlay=False,
+            sensitive_data_overlay=False,
+            status="reviewed",
+            classified_by=requester_id,
+            classified_at=now,
+        ))
+        db.commit()
+
+    target = SimpleNamespace(
+        provider="s3_compatible_unversioned",
+        endpoint_fingerprint="a" * 64,
+        bucket="synthetic-c3-bucket",
+        region="synthetic-region",
+    )
+    policy = SimpleNamespace(
+        version="synthetic-c3-policy",
+        legal_validation_reference="synthetic-legal",
+    )
+    decision = SimpleNamespace(
+        allowed=True,
+        policy_version="cargo-deletion-v1",
+        decision_code="deletion_allowed",
+        reason_codes=(),
+    )
+    delete_entered = Event()
+    release_delete = Event()
+    mutation_started = Event()
+    start = Barrier(3)
+    calls = {"delete": 0}
+    calls_lock = Lock()
+
+    monkeypatch.setattr(routes.settings, "cargo_evidence_deletion_enabled", True)
+    monkeypatch.setattr(routes, "require_csrf", lambda *args, **kwargs: None)
+    monkeypatch.setattr(routes, "_allowed", lambda *args, **kwargs: True)
+    monkeypatch.setattr(routes, "_active_policy", lambda *args, **kwargs: policy)
+    monkeypatch.setattr(routes, "build_deletion_facts", lambda *args, **kwargs: object())
+    monkeypatch.setattr(routes, "evaluate_deletion", lambda *args, **kwargs: decision)
+    monkeypatch.setattr(routes, "prepare_cargo_delivery_delete_target", lambda **kwargs: target)
+    monkeypatch.setattr(routes, "cargo_delete_target_matches_intent", lambda **kwargs: True)
+    monkeypatch.setattr(routes, "_audit", lambda *args, **kwargs: None)
+
+    def execute(**kwargs):
+        with calls_lock:
+            calls["delete"] += 1
+            delete_entered.set()
+        assert release_delete.wait(timeout=15), "test did not release synthetic storage boundary"
+        return SimpleNamespace(
+            outcome="deleted",
+            request_id="synthetic-c3-delete-request",
+            version_id=None,
+        )
+
+    monkeypatch.setattr(routes, "execute_cargo_delivery_delete", execute)
+    monkeypatch.setattr(
+        routes,
+        "reconcile_cargo_delivery_delete",
+        lambda **kwargs: pytest.fail("Successful synthetic DELETE must not reconcile."),
+    )
+
+    def approve():
+        with SessionLocal() as db:
+            start.wait(timeout=15)
+            return routes.approve_and_execute_evidence_deletion(
+                UUID(request_id),
+                routes.EvidenceDeletionApproval(confirmation="approve"),
+                SimpleNamespace(),
+                SimpleNamespace(user=SimpleNamespace(id=approver_id)),
+                db,
+            )
+
+    def create_suspension():
+        with SessionLocal() as db:
+            start.wait(timeout=15)
+            mutation_started.set()
+            try:
+                return routes.create_evidence_dpo_suspension(
+                    evidence_id,
+                    routes.EvidenceDpoSuspensionCreate(
+                        suspension_reference="DPO-RACE-CASE-001",
+                        legal_basis="Preservation request races the final deletion boundary.",
+                        review_due_at=datetime.now(UTC) + timedelta(days=7),
+                    ),
+                    SimpleNamespace(),
+                    SimpleNamespace(user=SimpleNamespace(id=requester_id)),
+                    db,
+                )
+            except HTTPException as exc:
+                return exc.status_code
+
+    with ThreadPoolExecutor(max_workers=2, thread_name_prefix="c3-governance-race") as pool:
+        approval = pool.submit(approve)
+        mutation = pool.submit(create_suspension)
+        start.wait(timeout=15)
+        assert delete_entered.wait(timeout=15), "approval did not reach synthetic storage boundary"
+        assert mutation_started.wait(timeout=15), "governance mutation did not start"
+        # The approval holds the evidence row lock across the storage boundary.
+        time.sleep(0.2)
+        release_delete.set()
+        approval_result = approval.result(timeout=20)
+        mutation_result = mutation.result(timeout=20)
+
+    assert approval_result["status"] == "completed"
+    assert mutation_result == 410
+    assert calls == {"delete": 1}
+
+    with SessionLocal() as db:
+        deletion_request = db.get(CargoDeliveryEvidenceDeletionRequest, UUID(request_id))
+        evidence = db.get(CargoDeliveryEvidence, evidence_id)
+        active_holds = db.scalar(select(func.count()).select_from(
+            CargoDeliveryEvidenceHold
+        ).where(
+            CargoDeliveryEvidenceHold.evidence_id == evidence_id,
+            CargoDeliveryEvidenceHold.released_at.is_(None),
+        ))
+        tombstones = db.scalar(select(func.count()).select_from(
+            CargoDeliveryEvidenceTombstone
+        ).where(CargoDeliveryEvidenceTombstone.deletion_request_id == UUID(request_id)))
+        assert deletion_request.status == "completed"
+        assert evidence.storage_deleted_at is not None
+        assert evidence.lifecycle_state == "deleted"
+        assert active_holds == 0
+        assert tombstones == 1
