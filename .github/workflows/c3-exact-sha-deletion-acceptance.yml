@@ -17,6 +17,7 @@ on:
       - backend/tests/test_cargo_deletion_intents.py
       - backend/tests/test_postgres_cargo_deletion_concurrency.py
       - backend/tests/test_cargo_deletion_decision.py
+      - backend/tests/test_cargo_storage_provider_contract.py
       - backend/tests/test_cargo_deletion_facts_adapter.py
       - backend/tests/test_cargo_deletion_intent_migration.py
       - backend/tests/test_cargo_governance_interlocks.py
@@ -80,6 +81,7 @@ jobs:
         run: >-
           pytest -q
           tests/test_cargo_deletion_decision.py
+          tests/test_cargo_storage_provider_contract.py
           tests/test_cargo_deletion_facts_adapter.py
           tests/test_cargo_deletion_intents.py
           tests/test_postgres_cargo_deletion_concurrency.py
@@ -101,6 +103,7 @@ jobs:
           tests/test_cargo_deletion_intents.py
           tests/test_postgres_cargo_deletion_concurrency.py
           tests/test_cargo_deletion_decision.py
+          tests/test_cargo_storage_provider_contract.py
           tests/test_cargo_deletion_facts_adapter.py
           tests/test_cargo_deletion_intent_migration.py
           tests/test_cargo_governance_interlocks.py
