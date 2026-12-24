@@ -2,7 +2,7 @@ from datetime import datetime, timedelta
 from types import SimpleNamespace
 from uuid import uuid4
 
-from sqlalchemy import Column, String, Uuid, create_engine
+from sqlalchemy import Column, Uuid, create_engine
 from sqlalchemy.orm import Session
 
 from app.db.base import Base
