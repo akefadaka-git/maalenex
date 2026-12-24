@@ -7,7 +7,15 @@ on:
     paths:
       - .github/workflows/c3-exact-sha-deletion-acceptance.yml
       - backend/app/jobs/cargo_evidence_cleanup.py
+      - backend/app/domains/cargo/evidence_lifecycle.py
+      - backend/app/domains/cargo/manifest.py
+      - backend/app/domains/fleet/object_storage.py
+      - backend/app/routers/cargo_evidence_lifecycle.py
+      - backend/migrations/versions/0031_cargo_deletion_execution_intents.py
+      - backend/tests/test_cargo_deletion_intents.py
+      - backend/tests/test_cargo_governance_interlocks.py
       - backend/tests/test_cargo_evidence_lifecycle_routes.py
+      - backend/tests/test_model_registry_migration_coverage.py
 
 permissions:
   contents: read
@@ -61,14 +69,24 @@ jobs:
           pytest -q
           tests/test_cargo_deletion_decision.py
           tests/test_cargo_deletion_facts_adapter.py
+          tests/test_cargo_deletion_intents.py
           tests/test_cargo_governance_interlocks.py
           tests/test_cargo_evidence_lifecycle_routes.py
+          tests/test_model_registry_migration_coverage.py
           --junitxml=artifacts/c3-junit.xml
       - name: Run Ruff on changed worker and lifecycle test
         run: >-
           ruff check
           app/jobs/cargo_evidence_cleanup.py
+          app/domains/cargo/evidence_lifecycle.py
+          app/domains/cargo/manifest.py
+          app/domains/fleet/object_storage.py
+          app/routers/cargo_evidence_lifecycle.py
+          migrations/versions/0031_cargo_deletion_execution_intents.py
+          tests/test_cargo_deletion_intents.py
+          tests/test_cargo_governance_interlocks.py
           tests/test_cargo_evidence_lifecycle_routes.py
+          tests/test_model_registry_migration_coverage.py
       - name: Upload C3 JUnit evidence
         if: always()
         uses: actions/upload-artifact@v4
