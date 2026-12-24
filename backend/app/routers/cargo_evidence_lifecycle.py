@@ -1105,9 +1105,22 @@ def approve_and_execute_evidence_deletion(
         intent = db.scalar(select(CargoDeliveryEvidenceDeletionIntent).where(
             CargoDeliveryEvidenceDeletionIntent.deletion_request_id == request_id,
         ).with_for_update())
+        if evidence is None or item is None or intent is None:
+            raise HTTPException(status_code=409, detail="Execution intent could not be re-locked safely.")
+        policy = _active_policy(db, evidence.retention_policy_version)
         copies = db.scalars(select(CargoDeliveryEvidenceCopyInventory).where(
             CargoDeliveryEvidenceCopyInventory.evidence_id == evidence.id,
         ).order_by(CargoDeliveryEvidenceCopyInventory.id).with_for_update()).all()
+        primary_copy = next((
+            copy for copy in copies
+            if copy.copy_class == "primary" and copy.lifecycle_status == "present"
+        ), None)
+        if policy is None or primary_copy is None:
+            intent.state = "cancelled"
+            intent.lease_owner = None
+            intent.lease_expires_at = None
+            db.commit()
+            raise HTTPException(status_code=409, detail="Fresh policy or primary-copy validation failed.")
         decision_facts = build_deletion_facts(
             db, evidence=evidence, deletion_request=item,
             approver_id=context.user.id, now=datetime.now(UTC),
