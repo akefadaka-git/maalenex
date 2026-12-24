@@ -20,7 +20,8 @@ No free-text, localized, timestamp-dependent or database-order-dependent reason 
 
 The evaluator returns every blocker in this exact order. The first code is the primary decision reason; the full ordered tuple is retained for audit and diagnostics.
 
-1. `decision_input_invalid` — a required boolean fact is missing or malformed.\n2. `deletion_disabled` — required deletion kill switch is off.
+1. `decision_input_invalid` — a required boolean fact is missing or malformed.
+2. `deletion_disabled` — required deletion kill switch is off.
 3. `evidence_missing` — evidence identity cannot be resolved.
 4. `evidence_already_deleted` — storage deletion is already recorded.
 5. `retention_obligation_unresolved` — an applicable mandatory retention obligation is unknown, incomplete, or has a future deadline.
