@@ -12,7 +12,7 @@ on:
       - backend/app/domains/cargo/manifest.py
       - backend/app/domains/fleet/object_storage.py
       - backend/app/routers/cargo_evidence_lifecycle.py
-      - backend/migrations/versions/0031_cargo_delete_intents.py
+      - backend/migrations/versions/0031_cargo_deletion_execution_intents.py
       - backend/tests/test_cargo_deletion_intents.py
       - backend/tests/test_cargo_deletion_decision.py
       - backend/tests/test_cargo_deletion_facts_adapter.py

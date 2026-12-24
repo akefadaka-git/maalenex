@@ -1,3 +1,4 @@
+# ruff: noqa: I001
 """Safety tests for the C3 deletion-intent migration downgrade guard."""
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
