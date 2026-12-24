@@ -12,6 +12,7 @@ DELETION_DECISION_VERSION = "cargo-deletion-v1"
 
 
 class DeletionBlocker(StrEnum):
+    DECISION_INPUT_INVALID = "decision_input_invalid"
     DELETION_DISABLED = "deletion_disabled"
     EVIDENCE_MISSING = "evidence_missing"
     EVIDENCE_ALREADY_DELETED = "evidence_already_deleted"
@@ -64,7 +65,17 @@ class DeletionDecision:
 
 def evaluate_deletion(facts: DeletionFacts) -> DeletionDecision:
     """Return all blockers in fixed precedence; only an empty set permits deletion."""
+    boolean_fields = (
+        facts.deletion_enabled, facts.evidence_exists, facts.already_deleted,
+        facts.retention_obligations_resolved, facts.rights_requests_clear,
+        facts.legal_holds_clear, facts.dpo_suspensions_clear,
+        facts.classification_complete, facts.sensitive_review_complete,
+        facts.retention_policy_approved, facts.retention_expired,
+        facts.copy_inventory_complete, facts.secondary_copies_clear,
+        facts.primary_copy_available, facts.request_executable,
+    )
     checks = (
+        (any(type(value) is not bool for value in boolean_fields), DeletionBlocker.DECISION_INPUT_INVALID),
         (not facts.deletion_enabled, DeletionBlocker.DELETION_DISABLED),
         (not facts.evidence_exists, DeletionBlocker.EVIDENCE_MISSING),
         (facts.already_deleted, DeletionBlocker.EVIDENCE_ALREADY_DELETED),
@@ -81,17 +92,17 @@ def evaluate_deletion(facts: DeletionFacts) -> DeletionDecision:
         (not facts.primary_copy_available, DeletionBlocker.PRIMARY_COPY_UNAVAILABLE),
         (not facts.request_executable, DeletionBlocker.REQUEST_STATE_INVALID),
         (
-            facts.requester_id is None or facts.approver_id is None
+            not facts.requester_id or not facts.approver_id
             or facts.requester_id == facts.approver_id,
             DeletionBlocker.REQUESTER_APPROVER_NOT_DISTINCT,
         ),
         (
-            facts.verifier_id is None or facts.approver_id is None
+            not facts.verifier_id or not facts.approver_id
             or facts.verifier_id == facts.approver_id,
             DeletionBlocker.VERIFIER_APPROVER_NOT_DISTINCT,
         ),
         (
-            facts.requester_id is None or facts.verifier_id is None
+            not facts.requester_id or not facts.verifier_id
             or facts.requester_id == facts.verifier_id,
             DeletionBlocker.REQUESTER_VERIFIER_NOT_DISTINCT,
         ),
