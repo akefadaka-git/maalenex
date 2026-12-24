@@ -165,6 +165,19 @@ def _active_hold(db: Session, evidence_id: UUID) -> CargoDeliveryEvidenceHold | 
     ).limit(1))
 
 
+def _restore_evidence_lifecycle_after_hold_release(db: Session, evidence: CargoDeliveryEvidence) -> None:
+    """Keep evidence held until every legal hold and DPO suspension is released."""
+    db.flush()
+    if _active_hold(db, evidence.id) is not None:
+        evidence.lifecycle_state = "held"
+        return
+    evidence.lifecycle_state = (
+        "attached" if evidence.delivery_proof_id
+        else "verified" if evidence.verified_at is not None
+        else "pending"
+    )
+
+
 def _audit(db: Session, *, context: StaffContext, evidence: CargoDeliveryEvidence,
            action: str, outcome: str, reason: str | None = None,
            metadata_extra: dict | None = None) -> None:
@@ -650,16 +663,17 @@ def release_evidence_hold(
         raise HTTPException(status_code=404, detail="Active legal hold not found.")
     if hold.case_reference.startswith(DPO_SUSPENSION_PREFIX):
         raise HTTPException(status_code=409, detail="DPO suspensions must use the independently audited suspension-release endpoint.")
-    if hold.dpo_reviewed_at is None:
+    if hold.dpo_reviewed_at is None or hold.dpo_reviewed_by is None:
         raise HTTPException(status_code=409, detail="DPO oversight must be recorded before hold release.")
+    if context.user.id in {hold.issued_by, hold.dpo_reviewed_by}:
+        raise HTTPException(
+            status_code=409,
+            detail="Hold issuer, DPO reviewer and releaser must be three distinct people.",
+        )
     hold.released_by = context.user.id
     hold.released_at = datetime.now(UTC)
     hold.release_note = payload.note
-    evidence.lifecycle_state = (
-        "attached" if evidence.delivery_proof_id
-        else "verified" if evidence.verified_at is not None
-        else "pending"
-    )
+    _restore_evidence_lifecycle_after_hold_release(db, evidence)
     _audit(db, context=context, evidence=evidence, action="hold_released", outcome="success", reason=payload.note)
     db.commit()
     return {"hold_id": str(hold.id), "status": "released"}
@@ -691,6 +705,7 @@ def create_evidence_dpo_suspension(
         review_due_at=payload.review_due_at,
     )
     db.add(suspension)
+    evidence.lifecycle_state = "held"
     _audit(db, context=context, evidence=evidence, action="dpo_suspension_issued",
            outcome="success", reason=payload.suspension_reference)
     db.commit()
@@ -730,6 +745,7 @@ def release_evidence_dpo_suspension(
     suspension.released_by = context.user.id
     suspension.released_at = datetime.now(UTC)
     suspension.release_note = payload.note
+    _restore_evidence_lifecycle_after_hold_release(db, evidence)
     _audit(db, context=context, evidence=evidence, action="dpo_suspension_released",
            outcome="success", reason=payload.note)
     db.commit()
