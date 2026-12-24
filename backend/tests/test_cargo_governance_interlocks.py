@@ -85,10 +85,10 @@ def test_dpo_suspension_release_requires_three_distinct_people(monkeypatch):
     review_event = SimpleNamespace(metadata_redacted={
         "hold_id": str(suspension.id), "review_outcome": "release_recommended",
     })
+    scalar_values = iter([suspension, evidence, suspension])
     db = SimpleNamespace(
-        scalar=lambda statement: suspension,
+        scalar=lambda statement: next(scalar_values),
         scalars=lambda statement: SimpleNamespace(all=lambda: [review_event]),
-        get=lambda model, key: evidence,
         commit=lambda: None,
     )
     context = SimpleNamespace(user=SimpleNamespace(id=releaser))
@@ -115,7 +115,9 @@ def test_dpo_suspension_issuer_cannot_release_own_suspension(monkeypatch):
         released_at=None, issued_by=issuer, dpo_reviewed_by=reviewer,
         dpo_reviewed_at=datetime.now(UTC),
     )
-    db = SimpleNamespace(scalar=lambda statement: suspension)
+    evidence = SimpleNamespace(id=suspension.evidence_id)
+    scalar_values = iter([suspension, evidence, suspension])
+    db = SimpleNamespace(scalar=lambda statement: next(scalar_values))
     context = SimpleNamespace(user=SimpleNamespace(id=issuer))
     monkeypatch.setattr(routes, "_allowed", lambda *args, **kwargs: True)
     monkeypatch.setattr(routes, "require_csrf", lambda *args, **kwargs: None)
@@ -140,7 +142,7 @@ def test_final_deletion_approval_rechecks_governance_interlocks(monkeypatch):
         copy_reconciliation_status="verified", dry_run_reference="dry-run-1",
     )
     evidence = SimpleNamespace(id=evidence_id, retention_policy_version="policy-v1")
-    values = iter([item, evidence])
+    values = iter([item, evidence, item])
     db = SimpleNamespace(scalar=lambda statement: next(values))
     context = SimpleNamespace(user=SimpleNamespace(id=approver))
     monkeypatch.setattr(routes.settings, "cargo_evidence_deletion_enabled", True)
@@ -152,8 +154,8 @@ def test_final_deletion_approval_rechecks_governance_interlocks(monkeypatch):
         lambda *args, **kwargs: ("rights_request_open",),
     )
     monkeypatch.setattr(
-        routes, "delete_cargo_delivery_object",
-        lambda **kwargs: pytest.fail("storage deletion must not run while governance is blocked"),
+        routes, "prepare_cargo_delivery_delete_target",
+        lambda **kwargs: pytest.fail("storage preparation must not run while governance is blocked"),
     )
     with pytest.raises(HTTPException) as error:
         routes.approve_and_execute_evidence_deletion(
@@ -169,16 +171,19 @@ def test_dpo_suspension_release_rejects_review_without_release_recommendation(mo
     from app.routers import cargo_evidence_lifecycle as routes
 
     issuer, reviewer, releaser = uuid4(), uuid4(), uuid4()
+    evidence_id = uuid4()
     suspension = SimpleNamespace(
-        id=uuid4(), evidence_id=uuid4(), case_reference="DPO-SUSPENSION:case-3",
+        id=uuid4(), evidence_id=evidence_id, case_reference="DPO-SUSPENSION:case-3",
         released_at=None, issued_by=issuer, dpo_reviewed_by=reviewer,
         dpo_reviewed_at=datetime.now(UTC),
     )
+    evidence = SimpleNamespace(id=evidence_id)
     review_event = SimpleNamespace(metadata_redacted={
         "hold_id": str(suspension.id), "review_outcome": "reviewed",
     })
+    scalar_values = iter([suspension, evidence, suspension])
     db = SimpleNamespace(
-        scalar=lambda statement: suspension,
+        scalar=lambda statement: next(scalar_values),
         scalars=lambda statement: SimpleNamespace(all=lambda: [review_event]),
     )
     context = SimpleNamespace(user=SimpleNamespace(id=releaser))
@@ -221,7 +226,7 @@ def test_final_approval_reloads_facts_after_dry_run_and_never_deletes_on_new_rig
         last_verified_at=datetime.now(UTC), provider_reference="private-store",
         region="eu", object_key_reference=evidence.object_key,
     )
-    scalar_values = iter([item, evidence])
+    scalar_values = iter([item, evidence, item])
     db = SimpleNamespace(
         scalar=lambda statement: next(scalar_values),
         scalars=lambda statement: SimpleNamespace(all=lambda: [primary]),
@@ -262,8 +267,8 @@ def test_final_approval_reloads_facts_after_dry_run_and_never_deletes_on_new_rig
     ))
     monkeypatch.setattr(routes, "build_deletion_facts", fresh_snapshot)
     monkeypatch.setattr(
-        routes, "delete_cargo_delivery_object",
-        lambda **kwargs: pytest.fail("storage deletion must not run after a new rights request"),
+        routes, "prepare_cargo_delivery_delete_target",
+        lambda **kwargs: pytest.fail("storage preparation must not run after a new rights request"),
     )
 
     with pytest.raises(HTTPException) as error:
@@ -286,6 +291,7 @@ def test_final_deletion_audit_records_policy_and_decision_tuple(monkeypatch, blo
     from fastapi import HTTPException
 
     from app.routers import cargo_evidence_lifecycle as routes
+    from app.domains.cargo.evidence_lifecycle import CargoDeliveryEvidenceDeletionIntent
 
     requester, verifier, approver = uuid4(), uuid4(), uuid4()
     evidence_id = uuid4()
@@ -301,11 +307,12 @@ def test_final_deletion_audit_records_policy_and_decision_tuple(monkeypatch, blo
         id=evidence_id, retention_policy_version="retention-v7",
         classification_status="ordinary", retention_dpo_reviewed_at=now,
         retention_expires_at=now - timedelta(days=1), storage_deleted_at=None,
-        object_key="private/evidence/audit-object", carrier_organization_id=uuid4(),
-        dispatch_id=uuid4(), lifecycle_state="attached", deletion_failure_code=None,
+        object_key="cargo-delivery/org/dispatch/audit-object",
+        carrier_organization_id="org", dispatch_id="dispatch",
+        lifecycle_state="attached", deletion_failure_code=None,
     )
     primary = SimpleNamespace(
-        copy_class="primary", lifecycle_status="present", last_verified_at=now,
+        id=uuid4(), copy_class="primary", lifecycle_status="present", last_verified_at=now,
         provider_reference="provider", region="region",
         object_key_reference=evidence.object_key,
     )
@@ -321,18 +328,40 @@ def test_final_deletion_audit_records_policy_and_decision_tuple(monkeypatch, blo
         requester_id=str(requester), verifier_id=str(verifier),
         approver_id=str(approver),
     )
-    commits = []
-    audit_events = []
-    storage_calls = []
-    db = SimpleNamespace(
-        scalar=lambda statement: None,
-        scalars=lambda statement: SimpleNamespace(all=lambda: [primary]),
-        add=lambda value: None, flush=lambda: None,
-        commit=lambda: commits.append(True),
-    )
-    scalar_values = iter((item, evidence))
-    db.scalar = lambda statement: next(scalar_values)
+    commits, audit_events, storage_calls, added = [], [], [], []
+
+    class FakeDB:
+        def scalar(self, statement):
+            query = str(statement)
+            if "cargo_delivery_evidence_deletion_intents" in query:
+                return next((value for value in added if isinstance(
+                    value, CargoDeliveryEvidenceDeletionIntent,
+                )), None)
+            if "cargo_delivery_evidence_deletion_requests" in query:
+                return item
+            if "cargo_delivery_evidence" in query:
+                return evidence
+            raise AssertionError(f"Unexpected scalar query: {query}")
+
+        def scalars(self, statement):
+            return SimpleNamespace(all=lambda: [primary])
+
+        def add(self, value):
+            added.append(value)
+
+        def flush(self):
+            return None
+
+        def commit(self):
+            commits.append(True)
+
+    db = FakeDB()
     context = SimpleNamespace(user=SimpleNamespace(id=approver))
+    target = SimpleNamespace(
+        provider="s3_compatible_unversioned",
+        endpoint_fingerprint="a" * 64,
+        bucket="bucket", region="region", object_key=evidence.object_key,
+    )
     monkeypatch.setattr(routes.settings, "cargo_evidence_deletion_enabled", True)
     monkeypatch.setattr(routes, "_allowed", lambda *args, **kwargs: True)
     monkeypatch.setattr(routes, "require_csrf", lambda *args, **kwargs: None)
@@ -340,13 +369,13 @@ def test_final_deletion_audit_records_policy_and_decision_tuple(monkeypatch, blo
     monkeypatch.setattr(routes, "deletion_governance_blockers", lambda *args, **kwargs: ())
     monkeypatch.setattr(routes, "_active_policy", lambda *args, **kwargs: policy)
     monkeypatch.setattr(routes, "build_deletion_facts", lambda *args, **kwargs: facts)
+    monkeypatch.setattr(routes, "_audit", lambda *args, **kwargs: audit_events.append(kwargs))
+    monkeypatch.setattr(routes, "prepare_cargo_delivery_delete_target", lambda **kwargs: target)
     monkeypatch.setattr(
-        routes, "_audit",
-        lambda *args, **kwargs: audit_events.append(kwargs),
-    )
-    monkeypatch.setattr(
-        routes, "delete_cargo_delivery_object",
-        lambda **kwargs: storage_calls.append(kwargs),
+        routes, "execute_cargo_delivery_delete",
+        lambda **kwargs: (storage_calls.append(kwargs) or SimpleNamespace(
+            outcome="deleted", request_id="request-1", version_id=None,
+        )),
     )
 
     if blocked:
@@ -375,5 +404,5 @@ def test_final_deletion_audit_records_policy_and_decision_tuple(monkeypatch, blo
         "decision_code": expected_code,
         "reason_codes": ["rights_request_open"] if blocked else [],
     }
-    assert len(commits) == 1
+    assert len(commits) == (1 if blocked else 3)
     assert len(storage_calls) == (0 if blocked else 1)
