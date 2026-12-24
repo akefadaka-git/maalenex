@@ -20,24 +20,24 @@ No free-text, localized, timestamp-dependent or database-order-dependent reason 
 
 The evaluator returns every blocker in this exact order. The first code is the primary decision reason; the full ordered tuple is retained for audit and diagnostics.
 
-1. `deletion_disabled` — required deletion kill switch is off.
-2. `evidence_missing` — evidence identity cannot be resolved.
-3. `evidence_already_deleted` — storage deletion is already recorded.
-4. `retention_obligation_unresolved` — an applicable mandatory retention obligation is unknown, incomplete, or has a future deadline.
-5. `rights_request_open` — any request is open, unverified, unknown, or not explicitly terminal.
-6. `legal_hold_active` — any active legal or regulatory hold exists.
-7. `dpo_suspension_active` — any active DPO suspension exists.
-8. `classification_incomplete` — current authoritative classification is absent, draft, stale, or incomplete.
-9. `sensitive_review_incomplete` — sensitive-data overlay lacks completed independent DPO review.
-10. `retention_policy_unapproved` — policy is absent, inactive, suspended, retired, or lacks all required approvals.
-11. `retention_not_expired` — the latest mandatory deadline has not elapsed.
-12. `copy_inventory_incomplete` — inventory is empty, unknown, unverified, or has an unrecognized state.
-13. `secondary_copy_present` — any non-primary copy remains present or has not been reconciled.
-14. `primary_copy_unavailable` — no verified present primary object is available for the controlled deletion operation.
-15. `request_state_invalid` — request is not in an executable state or required dry-run evidence is absent.
-16. `requester_approver_not_distinct` — requester and approver are the same principal.
-17. `verifier_approver_not_distinct` — verifier and approver are the same principal.
-18. `requester_verifier_not_distinct` — requester and verifier are the same principal.
+1. `decision_input_invalid` — a required boolean fact is missing or malformed.\n2. `deletion_disabled` — required deletion kill switch is off.
+3. `evidence_missing` — evidence identity cannot be resolved.
+4. `evidence_already_deleted` — storage deletion is already recorded.
+5. `retention_obligation_unresolved` — an applicable mandatory retention obligation is unknown, incomplete, or has a future deadline.
+6. `rights_request_open` — any request is open, unverified, unknown, or not explicitly terminal.
+7. `legal_hold_active` — any active legal or regulatory hold exists.
+8. `dpo_suspension_active` — any active DPO suspension exists.
+9. `classification_incomplete` — current authoritative classification is absent, draft, stale, or incomplete.
+10. `sensitive_review_incomplete` — sensitive-data overlay lacks completed independent DPO review.
+11. `retention_policy_unapproved` — policy is absent, inactive, suspended, retired, or lacks all required approvals.
+12. `retention_not_expired` — the latest mandatory deadline has not elapsed.
+13. `copy_inventory_incomplete` — inventory is empty, unknown, unverified, or has an unrecognized state.
+14. `secondary_copy_present` — any non-primary copy remains present or has not been reconciled.
+15. `primary_copy_unavailable` — no verified present primary object is available for the controlled deletion operation.
+16. `request_state_invalid` — request is not in an executable state or required dry-run evidence is absent.
+17. `requester_approver_not_distinct` — requester and approver are the same principal.
+18. `verifier_approver_not_distinct` — verifier and approver are the same principal.
+19. `requester_verifier_not_distinct` — requester and verifier are the same principal.
 
 All applicable reasons are returned, not only the first. A failed data read, timeout, transaction conflict, or evaluator exception is a hard denial and must not be converted to an empty blocker list.
 
