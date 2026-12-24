@@ -52,7 +52,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     @model_validator(mode="after")
-    def enforce_development_boundary(self) -> "Settings":
+    def enforce_environment_boundary(self) -> "Settings":
         if self.identity_smtp_port < 1 or self.identity_smtp_port > 65535:
             raise ValueError("IDENTITY_SMTP_PORT must be between 1 and 65535.")
         if self.identity_smtp_timeout_seconds < 1 or self.identity_smtp_timeout_seconds > 30:
@@ -64,25 +64,53 @@ class Settings(BaseSettings):
                 raise ValueError("SMTP implicit SSL and STARTTLS cannot both be enabled.")
             if bool(self.identity_smtp_username) != bool(self.identity_smtp_password):
                 raise ValueError("SMTP username and password must be configured together.")
-        if self.app_env not in {"development", "test"}:
-            raise ValueError("Only development/test environments are permitted in this G1 baseline.")
+        if self.app_env not in {"development", "test", "staging"}:
+            raise ValueError("Only development/test environments and synthetic-only staging are permitted.")
         if not self.synthetic_data_only:
-            raise ValueError("Synthetic-only mode is mandatory in this G1 baseline.")
+            raise ValueError("Synthetic-only mode is mandatory in every supported environment.")
         if "*" in self.allowed_origins:
             raise ValueError(
                 "CORS_ORIGINS must enumerate explicit origins when credentialed CORS is enabled."
             )
+
         database = make_url(self.database_url)
+        if database.drivername in {"postgresql", "postgres"}:
+            database = database.set(drivername="postgresql+psycopg")
+            self.database_url = database.render_as_string(hide_password=False)
         if database.drivername != "postgresql+psycopg":
-            raise ValueError("G1 database configuration must use PostgreSQL with psycopg.")
-        if database.host not in {"localhost", "127.0.0.1", "::1"}:
-            raise ValueError("G1 database host must be local; remote databases are prohibited.")
-        if database.database != "maalenex_dev":
-            raise ValueError("G1 database name must be maalenex_dev.")
+            raise ValueError("Database configuration must use PostgreSQL with psycopg.")
+
+        if self.app_env in {"development", "test"}:
+            if database.host not in {"localhost", "127.0.0.1", "::1"}:
+                raise ValueError("Development/test database host must be local.")
+            if database.database != "maalenex_dev":
+                raise ValueError("Development/test database name must be maalenex_dev.")
+        else:
+            host = database.host or ""
+            render_external_host = host.endswith(".render.com")
+            render_internal_host = host.startswith("dpg-") and all(
+                character.isalnum() or character == "-" for character in host
+            )
+            if not (render_external_host or render_internal_host):
+                raise ValueError("Staging database host must be a Render PostgreSQL endpoint.")
+            if database.database not in {"maalenex_staging", "maalenex_staging_db"}:
+                raise ValueError(
+                    "Staging database name must be maalenex_staging or maalenex_staging_db."
+                )
+            if database.query.get("sslmode") != "require":
+                raise ValueError("Staging database connections must set sslmode=require.")
+            if not database.username or not database.password:
+                raise ValueError("Staging database credentials must be supplied through secrets.")
+            origins = self.allowed_origins
+            if not origins or any(not origin.startswith("https://") for origin in origins):
+                raise ValueError("Staging CORS origins must be explicit HTTPS origins.")
+            if not self.secure_cookies:
+                raise ValueError("Staging must set SECURE_COOKIES=true.")
+
         return self
 
     def should_use_secure_cookies(self, request_scheme: str) -> bool:
-        """Honor explicit proxy/TLS deployment configuration without trusting forwarded headers."""
+        """Honor explicit proxy/TLS configuration without trusting forwarded headers."""
         return self.secure_cookies or request_scheme.lower() == "https"
 
     @property

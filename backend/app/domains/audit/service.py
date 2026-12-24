@@ -1,5 +1,7 @@
 from uuid import UUID
+
 from sqlalchemy.orm import Session
+
 from app.domains.audit.models import AuditEvent
 
 _SENSITIVE_KEYS = {"password", "secret", "token", "authorization", "phone", "email", "qr", "credential", "evidence_reference", "object_key", "storage_key", "object_uri", "presigned_url", "upload_url", "download_url"}

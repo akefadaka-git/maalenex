@@ -3,8 +3,8 @@
 Revision ID: 0015_move_ride_service_areas
 Revises: 0014_move_rides
 """
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 
 revision = "0015_move_ride_service_areas"
 down_revision = "0014_move_rides"

@@ -1,15 +1,20 @@
+from datetime import UTC
+
+import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
-import pytest
 
 from app.db.base import Base
 from app.domains.audit.models import AuditEvent
 from app.domains.identity.models import AuthLoginAttempt, Credential, StaffSession, User
 from app.domains.identity.security import hash_secret
 from app.domains.identity.service import (
-    AuthenticationError, AuthenticationRateLimited, authenticate_staff,
-    resolve_staff_session, verify_csrf,
+    AuthenticationError,
+    AuthenticationRateLimited,
+    authenticate_staff,
+    resolve_staff_session,
+    verify_csrf,
 )
 
 
@@ -76,8 +81,8 @@ def test_revoked_session_is_not_resolved(db):
         password="synthetic-password", client_ip="127.0.0.1",
     )
     db.commit()
-    from datetime import datetime, timezone
-    issued.session.revoked_at = datetime.now(timezone.utc)
+    from datetime import datetime
+    issued.session.revoked_at = datetime.now(UTC)
     db.commit()
     with pytest.raises(AuthenticationError):
         resolve_staff_session(db, raw_token=issued.session_token)

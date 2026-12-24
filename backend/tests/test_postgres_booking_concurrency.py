@@ -1,29 +1,39 @@
+import os
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from threading import Barrier
 from uuid import UUID, uuid4
-import os
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import func, select
+
 from app.db.session import SessionLocal
-from app.domains.bookings.service import BookingConflict, accept_reservation, create_seat_hold
+from app.domains.bookings.access import revoke_booking_grants
 from app.domains.bookings.maintenance import expire_stale_holds
+from app.domains.bookings.service import BookingConflict, accept_reservation, create_seat_hold
 from app.domains.catalog.models import Location, Route, Terminal
 from app.domains.fares.models import Fare, FareVersion
 from app.domains.fleet.models import SeatLayoutVersion, Vehicle, VehicleSeat
-from app.domains.identity.models import User
-from app.domains.organizations.models import Organization
-from app.domains.trips.models import Trip, TripSeat
-from app.domains.reservations.models import BookingAccessGrant
-from app.domains.bookings.access import revoke_booking_grants
+from app.domains.identity.models import (
+    Credential,
+    Permission,
+    Role,
+    RoleAssignment,
+    RolePermission,
+    StaffSession,
+    User,
+)
 from app.domains.identity.security import issue_opaque_token, token_digest
-from app.domains.identity.models import Credential, Permission, Role, RoleAssignment, RolePermission, StaffSession
-from app.domains.organizations.models import OrganizationInvitation, OrganizationMembership
+from app.domains.organizations.models import (
+    Organization,
+    OrganizationInvitation,
+    OrganizationMembership,
+)
+from app.domains.reservations.models import BookingAccessGrant
 from app.domains.support.models import SupportCase
-from fastapi.testclient import TestClient
+from app.domains.trips.models import Trip, TripSeat
 from app.main import app
-
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("RUN_POSTGRES_INTEGRATION") != "1",
@@ -32,7 +42,7 @@ pytestmark = pytest.mark.skipif(
 
 
 def _seed_single_seat_trip() -> tuple[str, str]:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     with SessionLocal() as db:
         operator = Organization(display_name="Synthetic concurrency operator", status="approved")
         origin = Location(name="Synthetic Jinka", location_type="city", status="published")
@@ -130,6 +140,7 @@ def test_postgres_concurrent_holds_cannot_allocate_the_same_trip_seat():
 
     with SessionLocal() as db:
         from sqlalchemy import func, select
+
         from app.domains.bookings.models import SeatAllocation
         active = db.scalar(select(func.count(SeatAllocation.id)).where(
             SeatAllocation.trip_id == __import__("uuid").UUID(trip_id),
@@ -140,7 +151,7 @@ def test_postgres_concurrent_holds_cannot_allocate_the_same_trip_seat():
 
 
 def test_postgres_maintenance_expires_holds_and_releases_allocations():
-    from app.domains.bookings.models import Booking, SeatAllocation, SeatHold
+    from app.domains.bookings.models import SeatAllocation, SeatHold
 
     trip_id, seat_id = _seed_single_seat_trip()
     with SessionLocal() as db:
@@ -197,7 +208,10 @@ def test_postgres_operator_invitation_is_single_use_and_creates_scoped_membershi
             login_identifier="inviter-" + uuid4().hex + "@example.test",
             display_name="Synthetic Inviter", status="active",
         )
-        role = Role(code="synthetic_operator_manager", description="Synthetic operator manager")
+        role = Role(
+            code="synthetic_operator_manager-" + uuid4().hex[:12],
+            description="Synthetic operator manager",
+        )
         db.add_all([operator, inviter, role])
         db.flush()
         invitation = OrganizationInvitation(
@@ -313,8 +327,17 @@ def _create_staff_session(db, *, organization_id=None, permission_code="platform
     )
     role = Role(code="synthetic-role-" + uuid4().hex[:12], description="Synthetic test role")
     permission = Permission(code=permission_code, description="Synthetic test permission")
-    db.add_all([user, role, permission])
+    db.add_all([user, role])
     db.flush()
+    permission = db.scalar(
+        select(Permission).where(Permission.code == permission_code)
+    )
+    if permission is None:
+        permission = Permission(
+            code=permission_code, description="Synthetic test permission"
+        )
+        db.add(permission)
+        db.flush()
     db.add_all([
         RolePermission(role_id=role.id, permission_id=permission.id),
         RoleAssignment(
@@ -436,6 +459,7 @@ def test_postgres_manifest_is_operator_scoped_and_excludes_contact_phone():
 
 def test_postgres_booking_idempotency_replays_same_result_and_rejects_changed_payload():
     from sqlalchemy import func, select
+
     from app.domains.bookings.models import Booking
 
     trip_id, seat_id = _seed_single_seat_trip()

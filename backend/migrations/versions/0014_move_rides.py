@@ -2,9 +2,10 @@
 Revision ID: 0014_move_rides
 Revises: 0013_location_consent
 """
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 from sqlalchemy.dialects import postgresql
+
 revision = "0014_move_rides"
 down_revision = "0013_location_consent"
 branch_labels = None

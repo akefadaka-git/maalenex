@@ -3,8 +3,8 @@
 Revision ID: 0012_account_challenge_resend_limits
 Revises: 0011_account_identity_lifecycle
 """
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 
 revision = "0012_challenge_resend"
 down_revision = "0011_account_identity_lifecycle"

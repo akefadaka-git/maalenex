@@ -1,0 +1,28 @@
+services:
+  - type: web
+    name: maalenex-api-staging
+    runtime: docker
+    plan: free
+    region: oregon
+    dockerContext: ./backend
+    dockerfilePath: ./backend/Dockerfile
+    healthCheckPath: /api/v1/health
+    autoDeploy: false
+    # Startup and Alembic migration command are defined in backend/Dockerfile.
+    # Do not override Docker CMD here: Render's previous nested shell command
+    # was interpreted as a single executable and exited with status 127.
+    envVars:
+      - key: APP_NAME
+        value: MaaleNex Moto Staging
+      - key: APP_ENV
+        value: staging
+      - key: API_PREFIX
+        value: /api/v1
+      - key: SYNTHETIC_DATA_ONLY
+        value: "true"
+      - key: SECURE_COOKIES
+        value: "true"
+      - key: DATABASE_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false

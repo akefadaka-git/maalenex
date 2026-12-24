@@ -1,8 +1,9 @@
 """Idempotent cleanup of expired, unattached cargo evidence uploads.
-# ruff: noqa: I001
 
-The caller must supply the separately approved orphan grace period. This module
-is intentionally not scheduled or enabled by application startup.
+The caller must supply the separately approved orphan grace period. Retention
+deletion is intentionally excluded from unattended cleanup: attached evidence
+must pass the manual C3 request, verification, approval and final-boundary
+decision workflow before storage deletion.
 """
 # ruff: noqa: I001
 from datetime import datetime, timedelta
@@ -11,10 +12,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.domains.audit.models import AuditEvent
 from app.domains.audit.service import record_event
-from app.domains.cargo.evidence_lifecycle import (
-    CargoDeliveryEvidence, CargoDeliveryEvidenceHold, CargoDeliveryEvidenceRetentionPolicy,
-)
+from app.domains.cargo.evidence_lifecycle import CargoDeliveryEvidence, CargoDeliveryEvidenceHold
+from app.domains.cargo.governance_interlocks import has_blocking_rights_request
 from app.domains.fleet.object_storage import (
     StorageNotConfigured, StorageOperationFailed, delete_cargo_delivery_object,
 )
@@ -50,6 +51,9 @@ def cleanup_expired_unattached_evidence(
     failed = 0
     held = 0
     for evidence in candidates:
+        if has_blocking_rights_request(db, evidence.id):
+            held += 1
+            continue
         active_hold = db.scalar(select(CargoDeliveryEvidenceHold.id).where(
             CargoDeliveryEvidenceHold.evidence_id == evidence.id,
             CargoDeliveryEvidenceHold.released_at.is_(None),
@@ -86,11 +90,10 @@ def cleanup_expired_unattached_evidence(
     return {"examined": len(candidates), "deleted": deleted, "failed": failed, "held": held}
 
 
-
 def process_expired_retention_evidence(
     db: Session, *, now: datetime, batch_size: int = 100,
 ) -> dict[str, int]:
-    """Delete expired evidence only when all Legal/DPO/Owner kill switches are enabled."""
+    """Identify legacy-expired candidates but never delete outside manual C3 approval."""
     if (
         not settings.scheduler_enabled
         or not settings.cargo_evidence_retention_activation_enabled
@@ -99,6 +102,10 @@ def process_expired_retention_evidence(
         return {"examined": 0, "deleted": 0, "failed": 0, "blocked": 0}
     if now.tzinfo is None or not 1 <= batch_size <= 1000:
         raise ValueError("A timezone-aware clock and bounded batch size are required.")
+
+    # Keep the parent-row lock while recording that the candidate must proceed
+    # through the manual C3 request/verify/approve workflow. Legacy expiry fields
+    # are only a discovery filter; they are never deletion authority.
     candidates = db.scalars(
         select(CargoDeliveryEvidence)
         .where(
@@ -113,49 +120,43 @@ def process_expired_retention_evidence(
         .limit(batch_size)
         .with_for_update(skip_locked=True)
     ).all()
-    deleted = 0
-    failed = 0
-    blocked = 0
-    for evidence in candidates:
-        policy = db.scalar(select(CargoDeliveryEvidenceRetentionPolicy.version).where(
-            CargoDeliveryEvidenceRetentionPolicy.version == evidence.retention_policy_version,
-            CargoDeliveryEvidenceRetentionPolicy.status == "active",
-        ))
-        active_hold = db.scalar(select(CargoDeliveryEvidenceHold.id).where(
-            CargoDeliveryEvidenceHold.evidence_id == evidence.id,
-            CargoDeliveryEvidenceHold.released_at.is_(None),
-        ).limit(1))
-        if policy is None or active_hold is not None:
-            blocked += 1
-            continue
-        try:
-            delete_cargo_delivery_object(
-                object_key=evidence.object_key,
-                carrier_organization_id=str(evidence.carrier_organization_id),
-                dispatch_id=str(evidence.dispatch_id),
-            )
-        except (StorageOperationFailed, StorageNotConfigured):
-            evidence.lifecycle_state = "deletion_failed"
-            evidence.deletion_failure_code = "storage_unavailable"
-            failed += 1
-            outcome = "failure"
-        else:
-            evidence.lifecycle_state = "deleted"
-            evidence.storage_deleted_at = now
-            evidence.deletion_failure_code = None
-            deleted += 1
-            outcome = "success"
-        record_event(
-            db, event_type="cargo.delivery_evidence.retention_deletion",
-            actor_type="system", actor_id=None,
-            resource_type="cargo_delivery_evidence", resource_id=str(evidence.id),
-            action="retention_delete", outcome=outcome,
-            organization_id=evidence.carrier_organization_id,
-            metadata={"evidence_id": str(evidence.id), "dispatch_id": str(evidence.dispatch_id)},
-        )
-    db.commit()
-    return {"examined": len(candidates), "deleted": deleted, "failed": failed, "blocked": blocked}
 
+    for evidence in candidates:
+        already_recorded = db.scalar(select(AuditEvent.id).where(
+            AuditEvent.event_type == "cargo.delivery_evidence.retention_deletion_blocked",
+            AuditEvent.resource_type == "cargo_delivery_evidence",
+            AuditEvent.resource_id == str(evidence.id),
+            AuditEvent.action == "retention_delete_blocked",
+            AuditEvent.reason_code == "manual_c3_approval_required",
+        ).limit(1))
+        if already_recorded is None:
+            record_event(
+                db,
+                event_type="cargo.delivery_evidence.retention_deletion_blocked",
+                actor_type="system",
+                actor_id=None,
+                resource_type="cargo_delivery_evidence",
+                resource_id=str(evidence.id),
+                action="retention_delete_blocked",
+                outcome="blocked",
+                organization_id=evidence.carrier_organization_id,
+                reason_code="manual_c3_approval_required",
+                metadata={
+                    "evidence_id": str(evidence.id),
+                    "dispatch_id": str(evidence.dispatch_id),
+                    "decision_code": "manual_c3_approval_required",
+                    "decision_version": "cargo-deletion-v1",
+                    "next_step": "manual_c3_request_verify_approve",
+                },
+            )
+
+    db.commit()
+    return {
+        "examined": len(candidates),
+        "deleted": 0,
+        "failed": 0,
+        "blocked": len(candidates),
+    }
 
 
 def alert_due_legal_hold_reviews(db: Session, *, now: datetime, batch_size: int = 100) -> dict[str, int]:

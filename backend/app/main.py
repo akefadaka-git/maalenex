@@ -17,14 +17,21 @@ from app.routers.identity import router as identity_router
 from app.routers.mitp import router as mitp_router
 from app.routers.move import router as move_router
 from app.routers.passenger_auth import router as passenger_auth_router
+from app.routers.passenger_bookings import router as passenger_bookings_router
 from app.routers.passenger_catalog import router as passenger_catalog_router
 from app.routers.passenger_notifications import router as passenger_notifications_router
+from app.routers.passenger_reports import router as passenger_reports_router
+from app.routers.passenger_support import router as passenger_support_router
+from app.routers.passenger_wallet import router as passenger_wallet_router
 from app.routers.platform import router as platform_router
 
 app = FastAPI(
     title=settings.app_name,
     version="0.1.0",
-    description="Passenger MVP development API. Synthetic data only; payment, ticketing, boarding and production use are disabled.",
+    description=(
+        "Passenger and mobility API. Synthetic data only; real passenger data, "
+        "payment, ticketing, boarding and live operations are disabled."
+    ),
     openapi_url=f"{settings.api_prefix}/openapi.json",
     docs_url=f"{settings.api_prefix}/docs",
     redoc_url=None,
@@ -53,6 +60,10 @@ app.include_router(bookings_router, prefix=settings.api_prefix)
 app.include_router(passenger_catalog_router, prefix=settings.api_prefix)
 app.include_router(passenger_auth_router, prefix=settings.api_prefix)
 app.include_router(passenger_notifications_router, prefix=settings.api_prefix)
+app.include_router(passenger_bookings_router, prefix=settings.api_prefix)
+app.include_router(passenger_reports_router, prefix=settings.api_prefix)
+app.include_router(passenger_support_router, prefix=settings.api_prefix)
+app.include_router(passenger_wallet_router, prefix=settings.api_prefix)
 
 
 @app.get("/", tags=["root"])
@@ -60,6 +71,6 @@ def root() -> dict[str, str | bool]:
     return {
         "name": settings.app_name,
         "environment": settings.app_env,
-        "status": "development",
+        "status": settings.app_env,
         "synthetic_data_only": settings.synthetic_data_only,
     }

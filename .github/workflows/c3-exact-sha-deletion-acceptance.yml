@@ -1,0 +1,110 @@
+name: C3 exact-SHA deletion decision acceptance
+
+on:
+  push:
+    branches:
+      - feat/cargo-c3-deletion-decision
+    paths:
+      - .github/workflows/c3-exact-sha-deletion-acceptance.yml
+      - backend/app/jobs/cargo_evidence_cleanup.py
+      - backend/app/domains/cargo/evidence_lifecycle.py
+      - backend/app/domains/cargo/deletion_decision.py
+      - backend/app/domains/cargo/manifest.py
+      - backend/app/domains/fleet/object_storage.py
+      - backend/app/routers/cargo_evidence_lifecycle.py
+      - backend/migrations/versions/0031_cargo_deletion_execution_intents.py
+      - backend/tests/test_cargo_deletion_intents.py
+      - backend/tests/test_cargo_deletion_decision.py
+      - backend/tests/test_cargo_deletion_facts_adapter.py
+      - backend/tests/test_cargo_deletion_intent_migration.py
+      - backend/tests/test_cargo_governance_interlocks.py
+      - backend/tests/test_cargo_evidence_lifecycle_routes.py
+      - backend/tests/test_model_registry_migration_coverage.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: c3-deletion-acceptance-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  cargo-deletion-acceptance:
+    name: C3 adapter, governance and backend regression tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgis/postgis:16-3.5
+        env:
+          POSTGRES_DB: maalenex_dev
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d maalenex_dev"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      APP_ENV: test
+      SYNTHETIC_DATA_ONLY: "true"
+      DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/maalenex_dev
+    steps:
+      - name: Checkout exact commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+      - name: Install backend and test dependencies
+        run: python -m pip install -e ".[dev]"
+      - name: Validate C3 migration upgrade and empty-ledger rollback
+        run: |
+          alembic upgrade 0031_cargo_delete_intents
+          alembic downgrade 0030_ledger_integrity
+          alembic upgrade 0031_cargo_delete_intents
+      - name: Run focused C3 deletion and lifecycle regressions
+        run: >-
+          pytest -q
+          tests/test_cargo_deletion_decision.py
+          tests/test_cargo_deletion_facts_adapter.py
+          tests/test_cargo_deletion_intents.py
+          tests/test_cargo_deletion_intent_migration.py
+          tests/test_cargo_governance_interlocks.py
+          tests/test_cargo_evidence_lifecycle_routes.py
+          tests/test_model_registry_migration_coverage.py
+          --junitxml=artifacts/c3-junit.xml
+      - name: Run Ruff on changed worker and lifecycle test
+        run: >-
+          ruff check
+          app/jobs/cargo_evidence_cleanup.py
+          app/domains/cargo/evidence_lifecycle.py
+          app/domains/cargo/manifest.py
+          app/domains/cargo/deletion_decision.py
+          app/domains/fleet/object_storage.py
+          app/routers/cargo_evidence_lifecycle.py
+          migrations/versions/0031_cargo_deletion_execution_intents.py
+          tests/test_cargo_deletion_intents.py
+          tests/test_cargo_deletion_decision.py
+          tests/test_cargo_deletion_facts_adapter.py
+          tests/test_cargo_deletion_intent_migration.py
+          tests/test_cargo_governance_interlocks.py
+          tests/test_cargo_evidence_lifecycle_routes.py
+          tests/test_model_registry_migration_coverage.py
+      - name: Upload C3 JUnit evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: c3-deletion-acceptance-junit
+          path: backend/artifacts/c3-junit.xml
+          if-no-files-found: warn

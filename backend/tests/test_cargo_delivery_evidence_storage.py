@@ -195,3 +195,38 @@ def test_retention_policy_has_no_default_duration_and_is_inactive_by_default():
     assert "ck_cargo_retention_policy_activation_approvals" in {
         constraint.name for constraint in policy.constraints
     }
+
+
+def test_s3_client_uses_declared_environment_settings(monkeypatch):
+    import boto3
+
+    captured = {}
+
+    def fake_client(service_name, **kwargs):
+        captured["service_name"] = service_name
+        captured.update(kwargs)
+        return object()
+
+    monkeypatch.setattr(boto3, "client", fake_client)
+    monkeypatch.setattr(object_storage.settings, "object_storage_enabled", True)
+    monkeypatch.setattr(object_storage.settings, "object_storage_provider", "s3_compatible")
+    monkeypatch.setattr(
+        object_storage.settings, "object_storage_endpoint", "https://storage.example.test"
+    )
+    monkeypatch.setattr(object_storage.settings, "object_storage_bucket", "synthetic-private")
+    monkeypatch.setattr(
+        object_storage.settings, "object_storage_access_key", "synthetic-access-key"
+    )
+    monkeypatch.setattr(
+        object_storage.settings, "object_storage_secret_key", "synthetic-secret-key"
+    )
+    monkeypatch.setattr(object_storage.settings, "object_storage_region", "eu-central-1")
+
+    object_storage._client()
+
+    assert captured["service_name"] == "s3"
+    assert captured["endpoint_url"] == "https://storage.example.test"
+    assert captured["region_name"] == "eu-central-1"
+    assert captured["aws_access_key_id"] == "synthetic-access-key"
+    assert captured["aws_secret_access_key"] == "synthetic-secret-key"
+    assert captured["config"].signature_version == "s3v4"

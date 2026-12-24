@@ -5,8 +5,8 @@ Revises: 0017_passenger_map_geometry
 """
 from uuid import UUID
 
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 
 revision = "0018_koybe_boarding_point"
 down_revision = "0017_passenger_map_geometry"

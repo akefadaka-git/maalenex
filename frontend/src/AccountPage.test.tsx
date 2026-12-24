@@ -30,4 +30,29 @@ describe("passenger account experience", () => {
     await waitFor(() => expect(screen.getByText("Test Passenger")).toBeTruthy());
     expect(fetchMock).toHaveBeenCalledWith("/api/v1/passenger/auth/register", expect.objectContaining({ method: "POST" }));
   });
+  
+  it("opens My Bookings from the authenticated passenger account", async () => {
+    const session = {
+      id: "passenger-1", display_name: "Test Passenger",
+      login_identifier: "test@example.test", contact_verified: false,
+      expires_at: "2026-12-02T12:00:00Z",
+    };
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/passenger/auth/sessions/current")) {
+        return Promise.resolve({ ok: true, json: async () => session });
+      }
+      if (url.includes("/passenger/bookings")) {
+        return Promise.resolve({ ok: true, json: async () => ({ items: [], limit: 100 }) });
+      }
+      return Promise.resolve({ ok: true, json: async () => ({}) });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<AccountPage />);
+    await waitFor(() => expect(screen.getByText("Test Passenger")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Switch language to English" }));
+    fireEvent.click(screen.getByRole("button", { name: "My bookings" }));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "My Bookings" })).toBeTruthy());
+    expect(fetchMock).toHaveBeenCalledWith("/api/v1/passenger/bookings", expect.any(Object));
+  });
 });

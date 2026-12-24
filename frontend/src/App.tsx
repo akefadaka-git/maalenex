@@ -52,6 +52,7 @@ const copy = {
     loadingLocations: "የመነሻና መድረሻ ቦታዎች በመጫን ላይ…",
     error: "የጉዞ መረጃን ማግኘት አልተቻለም። እንደገና ይሞክሩ።",
     emptyLocations: "ለሙከራ የታተሙ ቦታዎች ገና የሉም።",
+    noSeats: "ለዚህ ጉዞ ወንበር አልተገኘም።",
     language: "Switch language to English",
     revokeAccess: "Revoke booking access",
     accessRevoked: "Booking access was revoked.",
@@ -85,6 +86,7 @@ const copy = {
     loadingLocations: "Loading origin and destination locations…",
     error: "Could not load trip information. Please try again.",
     emptyLocations: "No published locations are available in this synthetic environment yet.",
+    noSeats: "No seats are available for this trip.",
     language: "ቋንቋውን ወደ አማርኛ ቀይር",
     revokeAccess: "የቦታ ማስያዣ መዳረሻን ዝጋ",
     accessRevoked: "የቦታ ማስያዣ መዳረሻ ተዘግቷል።",
@@ -139,6 +141,7 @@ export default function App() {
   const [working, setWorking] = useState(false);
   const searchController = useRef<AbortController | null>(null);
   const seatController = useRef<AbortController | null>(null);
+  const holdIdempotencyKey = useRef<string | null>(null);
   const t = copy[language];
 
   useEffect(() => { document.documentElement.lang = language; }, [language]);
@@ -201,7 +204,9 @@ export default function App() {
     searchController.current = controller;
     setSearching(true); setLoadingSeats(false); setError(""); setSearched(true);
     setSelectedTrip(null); setSeats([]); setSelectedSeatIds([]);
-    setHold(null); setChallengeId(""); setBooking(null); setReservation(null);
+    setHold(null); setChallengeId(""); setSyntheticCode(""); setVerificationCode("");
+    setBooking(null); setReservation(null); setSupportCases([]); setSupportSubject(""); setSupportMessage("");
+    holdIdempotencyKey.current = null;
     try {
       const params = new URLSearchParams({
         origin_id: originId, destination_id: destinationId,
@@ -224,7 +229,9 @@ export default function App() {
     const controller = new AbortController();
     seatController.current = controller;
     setSelectedTrip(trip); setSeats([]); setSelectedSeatIds([]);
-    setHold(null); setChallengeId(""); setBooking(null); setReservation(null); setError("");
+    setHold(null); setChallengeId(""); setSyntheticCode(""); setVerificationCode("");
+    setBooking(null); setReservation(null); setSupportCases([]); setSupportSubject(""); setSupportMessage("");
+    holdIdempotencyKey.current = null; setError("");
     setLoadingSeats(true);
     try {
       const response = await apiFetch(`/api/v1/trips/${trip.id}/seats`, { signal: controller.signal });
@@ -240,6 +247,7 @@ export default function App() {
   }
 
   function toggleSeat(seatId: string) {
+    holdIdempotencyKey.current = null;
     setSelectedSeatIds((current) => current.includes(seatId)
       ? current.filter((id) => id !== seatId)
       : current.length < passengerCount ? [...current, seatId] : current);
@@ -251,8 +259,10 @@ export default function App() {
         passengerNames.some((name) => !name.trim())) return;
     setWorking(true); setError("");
     try {
+      const idempotencyKey = holdIdempotencyKey.current ?? crypto.randomUUID();
+      holdIdempotencyKey.current = idempotencyKey;
       const response = await apiFetch("/api/v1/bookings/holds", {
-        method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
+        method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
         body: JSON.stringify({
           trip_id: selectedTrip.id, booking_contact_name: contactName,
           booking_contact_phone: contactPhone,
@@ -262,12 +272,14 @@ export default function App() {
       });
       if (!response.ok) throw new Error("hold");
       setHold((await response.json()) as HoldResult);
+      holdIdempotencyKey.current = null;
     } catch { setError("error"); }
     finally { setWorking(false); }
   }
 
   async function requestChallenge() {
     if (!hold) return;
+    setChallengeId(""); setSyntheticCode(""); setVerificationCode("");
     setWorking(true); setError("");
     try {
       const response = await apiFetch("/api/v1/passenger-access/challenges", {
@@ -307,7 +319,7 @@ export default function App() {
   }
 
   async function confirmReservation() {
-    if (!booking) return;
+    if (!booking || booking.status !== "held") return;
     setWorking(true); setError("");
     try {
       const response = await apiFetch(`/api/v1/bookings/${booking.booking_id}/reservation`, {
@@ -381,7 +393,7 @@ export default function App() {
           </select></label>
           <label><span>{t.date}</span><input type="date" min={localDate()} value={travelDate} onChange={(e) => setTravelDate(e.target.value)} required /></label>
           <label><span>{t.count}</span><input type="number" min="1" max="10" value={passengerCount}
-            onChange={(e) => { const n = Number(e.target.value); setPassengerCount(n); setPassengerNames((names) => Array.from({ length: n }, (_, i) => names[i] ?? "")); }} required /></label>
+            onChange={(e) => { const n = Math.max(1, Math.min(10, Math.trunc(Number(e.target.value) || 1))); holdIdempotencyKey.current = null; setPassengerCount(n); setPassengerNames((names) => Array.from({ length: n }, (_, i) => names[i] ?? "")); setSelectedSeatIds((ids) => ids.slice(0, n)); }} required /></label>
           <button className="search-button" type="submit" disabled={searching || loadingLocations || !originId || !destinationId}>{searching ? t.loading : t.search}</button>
         </form>
 
@@ -409,7 +421,7 @@ export default function App() {
 
         {selectedTrip && <section className="booking-panel">
           <h2>{t.selectSeats}</h2>
-          {loadingSeats ? <p className="notice">{t.loading}</p> : <div className="seat-grid">
+          {loadingSeats ? <p className="notice">{t.loading}</p> : seats.length === 0 ? <p className="notice">{t.noSeats}</p> : <div className="seat-grid">
             {seats.map((seat) => <button key={seat.trip_seat_id} type="button"
               className={`seat-button ${selectedSeatIds.includes(seat.trip_seat_id) ? "selected" : ""}`}
               disabled={!seat.available}
@@ -419,10 +431,10 @@ export default function App() {
           <p className="trip-meta">{t.selected}: {selectedSeatIds.length} / {passengerCount}</p>
           <form className="details-form" onSubmit={createHold}>
             <h3>{t.contact}</h3>
-            <label><span>{t.contactName}</span><input value={contactName} onChange={(e) => setContactName(e.target.value)} required maxLength={160} /></label>
-            <label><span>{t.phone}</span><input type="tel" value={contactPhone} onChange={(e) => setContactPhone(e.target.value)} required maxLength={32} /></label>
+            <label><span>{t.contactName}</span><input value={contactName} onChange={(e) => { holdIdempotencyKey.current = null; setContactName(e.target.value); }} required maxLength={160} /></label>
+            <label><span>{t.phone}</span><input type="tel" value={contactPhone} onChange={(e) => { holdIdempotencyKey.current = null; setContactPhone(e.target.value); }} required maxLength={32} /></label>
             {passengerNames.map((name, index) => <label key={index}><span>{t.traveler} {index + 1}</span>
-              <input value={name} onChange={(e) => setPassengerNames((current) => current.map((value, i) => i === index ? e.target.value : value))} required maxLength={160} /></label>)}
+              <input value={name} onChange={(e) => { holdIdempotencyKey.current = null; setPassengerNames((current) => current.map((value, i) => i === index ? e.target.value : value)); }} required maxLength={160} /></label>)}
             <p className="notice">{t.holdNote}</p>
             <button className="search-button" type="submit" disabled={working || loadingSeats || Boolean(hold) || selectedSeatIds.length !== passengerCount}>{working ? t.loading : t.createHold}</button>
           </form>
@@ -435,7 +447,7 @@ export default function App() {
           {!challengeId && <button className="search-button" type="button" disabled={working} onClick={requestChallenge}>{t.verifyContact}</button>}
           {challengeId && <form className="details-form" onSubmit={verifyChallenge}>
             <h3>{t.challenge}</h3>
-            {syntheticCode && <p className="notice">{t.syntheticCode}: <strong>{syntheticCode}</strong></p>}
+            {syntheticCode && !import.meta.env.PROD && <p className="notice">{t.syntheticCode}: <strong>{syntheticCode}</strong></p>}
             <label><span>{t.code}</span><input value={verificationCode} onChange={(e) => setVerificationCode(e.target.value)} inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required /></label>
             <button className="search-button" type="submit" disabled={working || verificationCode.length !== 6}>{t.verify}</button>
           </form>}

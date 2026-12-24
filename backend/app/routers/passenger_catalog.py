@@ -1,4 +1,5 @@
-from datetime import date, datetime, time, timedelta, timezone
+# ruff: noqa: B008
+from datetime import UTC, date, datetime, time, timedelta, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
@@ -48,8 +49,8 @@ def search_published_trips(
 ) -> list[dict]:
     local_start = datetime.combine(travel_date, time.min, timezone(timedelta(hours=3)))
     local_end = datetime.combine(travel_date, time.max, timezone(timedelta(hours=3)))
-    start_utc = local_start.astimezone(timezone.utc)
-    end_utc = local_end.astimezone(timezone.utc)
+    start_utc = local_start.astimezone(UTC)
+    end_utc = local_end.astimezone(UTC)
     now = db.scalar(select(func.now()))
     trip_rows = db.execute(
         select(Trip, Terminal)

@@ -1,6 +1,6 @@
-from datetime import timedelta
 import hashlib
 import json
+from datetime import timedelta
 from secrets import token_urlsafe
 from uuid import UUID, uuid4
 
@@ -10,10 +10,17 @@ from sqlalchemy.orm import Session
 
 from app.domains.audit.service import record_event
 from app.domains.bookings.models import (
-    Booking, BookingContact, BookingFareSnapshot, BookingPassenger,
-    IdempotencyRecord, Passenger, SeatAllocation, SeatHold,
+    Booking,
+    BookingContact,
+    BookingFareSnapshot,
+    BookingPassenger,
+    IdempotencyRecord,
+    Passenger,
+    SeatAllocation,
+    SeatHold,
 )
 from app.domains.fares.models import Fare, FareVersion
+from app.domains.notifications.service import enqueue_notification_event
 from app.domains.reservations.models import ReservationReference
 from app.domains.trips.models import Trip, TripSeat
 
@@ -248,3 +255,61 @@ def accept_reservation(db: Session, *, booking_id: UUID) -> ReservationReference
     )
     db.flush()
     return reference
+
+
+
+def _notify_booking_status(db: Session, booking: Booking, status: str) -> None:
+    if booking.passenger_account_id is None:
+        return
+    enqueue_notification_event(
+        db, recipient_type="passenger", recipient_id=booking.passenger_account_id,
+        source_domain="bookings", event_type="booking.status_changed",
+        aggregate_type="booking", aggregate_id=str(booking.id),
+        dedupe_key=f"booking:{booking.id}:status:{status}:v{booking.version}",
+        payload={
+            "notification_type": "booking_status",
+            "title": {"held": "Booking hold created", "reserved": "Booking confirmed", "expired": "Booking hold expired", "cancelled": "Booking cancelled"}.get(status, "Booking updated"),
+            "body": f"Your booking {booking.booking_reference} status is now {status}.",
+            "resource_type": "booking", "resource_reference": str(booking.id), "locale": "en",
+        },
+    )
+
+
+def cancel_unconfirmed_booking(db: Session, *, booking_id: UUID, actor_type: str, actor_id: str | None) -> Booking:
+    """Cancel a held booking before reservation; no payment or refund is involved."""
+    now = db.scalar(select(func.now()))
+    booking = db.scalar(select(Booking).where(Booking.id == booking_id).with_for_update())
+    if booking is None:
+        raise BookingConflict("Booking not found.")
+    if booking.status != "held":
+        raise BookingConflict("Only an unconfirmed seat hold can be cancelled. Reserved bookings require an approved cancellation policy.")
+    holds = list(db.scalars(select(SeatHold).where(SeatHold.booking_id == booking.id).with_for_update()))
+    if not holds or any(hold.status != "active" for hold in holds):
+        raise BookingConflict("The booking no longer has an active hold to cancel.")
+    for hold in holds:
+        hold.status, hold.released_at, hold.release_reason = "cancelled", now, "passenger_cancelled"
+    allocations = list(db.scalars(select(SeatAllocation).where(SeatAllocation.booking_id == booking.id, SeatAllocation.status == "active").with_for_update()))
+    for allocation in allocations:
+        allocation.status, allocation.released_at = "cancelled", now
+    booking.status = "cancelled"
+    booking.version += 1
+    record_event(db, event_type="booking.hold.cancelled", actor_type=actor_type, actor_id=actor_id, resource_type="booking", resource_id=str(booking.id), action="cancel_hold", outcome="success", metadata={"payment_collected": False, "refund_required": False})
+    _notify_booking_status(db, booking, "cancelled")
+    db.flush()
+    return booking
+
+
+def claim_booking_for_passenger(db: Session, *, booking_id: UUID, passenger_id: UUID) -> Booking:
+    """Link a booking only after the caller has verified the booking contact."""
+    booking = db.scalar(select(Booking).where(Booking.id == booking_id).with_for_update())
+    if booking is None:
+        raise BookingConflict("Booking not found.")
+    if booking.passenger_account_id is not None and booking.passenger_account_id != passenger_id:
+        raise BookingConflict("Booking is already linked to another passenger account.")
+    if booking.passenger_account_id is None:
+        booking.passenger_account_id = passenger_id
+        booking.version += 1
+        record_event(db, event_type="booking.passenger_account.linked", actor_type="passenger", actor_id=str(passenger_id), resource_type="booking", resource_id=str(booking.id), action="claim_booking", outcome="success")
+        _notify_booking_status(db, booking, booking.status)
+    db.flush()
+    return booking

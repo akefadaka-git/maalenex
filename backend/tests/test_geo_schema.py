@@ -5,7 +5,6 @@ from sqlalchemy import create_engine, text
 
 from app.core.config import settings
 
-
 pytestmark = pytest.mark.skipif(
     os.environ.get("RUN_GEO_SCHEMA_INTEGRATION") != "1",
     reason="Requires the isolated PostGIS integration database after Alembic upgrade.",

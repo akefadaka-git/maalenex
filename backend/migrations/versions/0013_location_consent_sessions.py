@@ -3,8 +3,8 @@
 Revision ID: 0013_location_consent
 Revises: 0012_challenge_resend
 """
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision = "0013_location_consent"

@@ -325,3 +325,67 @@ class CargoDeliveryEvidenceDestructionCertificate(Base):
     issued_by: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("staff_users.id", ondelete="RESTRICT"))
     issued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class CargoDeliveryEvidenceDeletionIntent(Base):
+    """Durable, one-per-request record of storage deletion execution and recovery."""
+
+    __tablename__ = "cargo_delivery_evidence_deletion_intents"
+    __table_args__ = (
+        UniqueConstraint("deletion_request_id", name="uq_cargo_deletion_intent_request"),
+        UniqueConstraint("operation_key", name="uq_cargo_deletion_intent_operation_key"),
+        CheckConstraint(
+            "state IN ('prepared', 'executing', 'outcome_unknown', "
+            "'confirmed_not_deleted', 'confirmed_deleted', 'completed', "
+            "'cancelled', 'manual_review')",
+            name="ck_cargo_deletion_intent_state",
+        ),
+        CheckConstraint(
+            "storage_outcome IN ('unknown', 'deleted', 'not_deleted', 'permanent_failure')",
+            name="ck_cargo_deletion_intent_storage_outcome",
+        ),
+        CheckConstraint("attempt_count >= 0", name="ck_cargo_deletion_intent_attempt_count"),
+        CheckConstraint(
+            "(lease_owner IS NULL AND lease_expires_at IS NULL) OR "
+            "(lease_owner IS NOT NULL AND lease_expires_at IS NOT NULL)",
+            name="ck_cargo_deletion_intent_lease_pair",
+        ),
+        CheckConstraint(
+            "state <> 'completed' OR "
+            "(storage_outcome = 'deleted' AND completed_at IS NOT NULL)",
+            name="ck_cargo_deletion_intent_completed",
+        ),
+        Index("ix_cargo_deletion_intent_recovery", "state", "lease_expires_at"),
+        Index("ix_cargo_deletion_intent_created", "created_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    deletion_request_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("cargo_delivery_evidence_deletion_requests.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    operation_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    state: Mapped[str] = mapped_column(String(32), nullable=False, default="prepared", server_default="prepared")
+    provider: Mapped[str] = mapped_column(String(40), nullable=False)
+    endpoint_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    bucket: Mapped[str] = mapped_column(String(128), nullable=False)
+    region: Mapped[str] = mapped_column(String(64), nullable=False)
+    object_key_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    object_version_id: Mapped[str | None] = mapped_column(String(512))
+    decision_version: Mapped[str] = mapped_column(String(40), nullable=False)
+    decision_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    lease_owner: Mapped[str | None] = mapped_column(String(120))
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    storage_request_id: Mapped[str | None] = mapped_column(String(160))
+    storage_outcome: Mapped[str] = mapped_column(String(24), nullable=False, default="unknown", server_default="unknown")
+    last_error_code: Mapped[str | None] = mapped_column(String(80))
+    prepared_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reconciled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False,
+    )

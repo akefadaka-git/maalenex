@@ -4,7 +4,6 @@ set -euo pipefail
 SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
 export ANDROID_HOME="$SDK_ROOT"
 export ANDROID_SDK_ROOT="$SDK_ROOT"
-export ANDROID_I_WANT_MY_TCG=yes
 # Pin AVD creation and emulator lookup to the same per-user directory.
 export ANDROID_AVD_HOME="${ANDROID_AVD_HOME:-$HOME/.android/avd}"
 mkdir -p "$ANDROID_AVD_HOME"
@@ -60,10 +59,18 @@ echo "no" | "$AVDMANAGER" create avd --force --name "$AVD_NAME" --package "$SYST
 test -s "$ANDROID_AVD_HOME/$AVD_NAME.ini"
 "$SDK_ROOT/emulator/emulator" -list-avds | grep -Fx "$AVD_NAME"
 
-# GitHub-hosted Linux runners have no KVM. Explicit TCG is required by recent
-# emulator releases. Launch directly so Android system services can settle.
+# GitHub-hosted Ubuntu runners expose /dev/kvm, but it is commonly
+# group-owned and inaccessible to the runner user. Grant this ephemeral job
+# access, then fail closed unless the Android Emulator confirms KVM is usable.
+if [[ ! -e /dev/kvm ]]; then
+  echo "FAIL: GitHub runner does not expose /dev/kvm; refusing 10+ minute TCG boot"
+  exit 1
+fi
+sudo chmod 666 /dev/kvm
+"$SDK_ROOT/emulator/emulator" -accel-check
+# Use hardware virtualization; never silently fall back to slow TCG emulation.
 emulator -avd "$AVD_NAME" -port 5554 -no-window -gpu swiftshader_indirect \
-  -no-snapshot -noaudio -no-boot-anim -camera-back none -accel off \
+  -no-snapshot -noaudio -no-boot-anim -camera-back none -accel on \
   > "$EMULATOR_LOG" 2>&1 &
 EMULATOR_PID=$!
 adb start-server

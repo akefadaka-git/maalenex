@@ -1,8 +1,12 @@
 from datetime import datetime
 from uuid import UUID, uuid4
-from sqlalchemy import DateTime, JSON, String, Uuid, func
+
+from sqlalchemy import JSON, DateTime, String, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column
+
 from app.db.base import Base
+
+
 class AuditEvent(Base):
     __tablename__ = "audit_events"
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)

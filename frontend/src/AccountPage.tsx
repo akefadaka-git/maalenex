@@ -1,6 +1,7 @@
 import { apiFetch } from "./api";
 import { useEffect, useState, type FormEvent } from "react";
 import AppShell, { type Language } from "./AppShell";
+import { MyBookings } from "./MyBookings";
 
 type PassengerSession = {
   id: string;
@@ -21,6 +22,7 @@ const copy = {
     save: "አስቀምጥ", loading: "በመጫን ላይ…",
     error: "ጥያቄው አልተሳካም። መረጃዎን ያረጋግጡና እንደገና ይሞክሩ።",
     security: "የውጭ ማሳወቂያ ቻናሎች አልተከፈቱም። የእውቂያ ማረጋገጫ በተለየ የማስፈጸሚያ ደረጃ ይገመገማል።",
+    myBookings: "የእኔ ማስያዣዎች",
   },
   en: {
     title: "Passenger account", subtitle: "Manage your account access and active session.",
@@ -32,6 +34,7 @@ const copy = {
     save: "Save", loading: "Loading…",
     error: "The request failed. Check your details and try again.",
     security: "External notification channels are disabled. Contact verification remains a separate gated capability.",
+    myBookings: "My bookings",
   },
 };
 
@@ -52,6 +55,7 @@ export default function AccountPage() {
   const [profileName, setProfileName] = useState("");
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
+  const [showBookings, setShowBookings] = useState(false);
   const t = copy[language];
 
   async function loadSession(signal?: AbortSignal) {
@@ -158,7 +162,10 @@ export default function AccountPage() {
               <label><span>{t.profile}</span><input value={profileName} onChange={(event) => setProfileName(event.target.value)} minLength={2} maxLength={120} required /></label>
               <button className="search-button" type="submit" disabled={working}>{t.save}</button>
             </form>
-            <button className="secondary-button" type="button" disabled={working} onClick={signOut}>{t.logout}</button>
+            <div className="account-mode">
+              <button className="secondary-button" type="button" onClick={() => setShowBookings((value) => !value)}>{t.myBookings}</button>
+              <button className="secondary-button" type="button" disabled={working} onClick={signOut}>{t.logout}</button>
+            </div>
           </div>
         ) : (
           <div className="account-card">
@@ -174,6 +181,7 @@ export default function AccountPage() {
             </form>
           </div>
         )}
+        {passenger && showBookings && <MyBookings language={language} onClose={() => setShowBookings(false)} />}
         <p className="notice">{t.security}</p>
       </section>
     </AppShell>

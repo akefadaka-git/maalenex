@@ -12,7 +12,7 @@ def migration_scripts() -> ScriptDirectory:
 
 
 def test_consolidated_migration_history_has_one_head() -> None:
-    assert migration_scripts().get_heads() == ["0030_ledger_integrity"]
+    assert migration_scripts().get_heads() == ["0031_cargo_delete_intents"]
 
 
 def test_ledger_integrity_follows_publication_expiry():

@@ -3,8 +3,8 @@
 Revision ID: 0007_operator_invites_support
 Revises: 0006_guest_access_rate_limits
 """
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision = "0007_operator_invites_support"

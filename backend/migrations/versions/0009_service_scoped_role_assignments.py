@@ -3,8 +3,8 @@
 Revision ID: 0009_service_roles
 Revises: 0008_platform_service_registry
 """
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision = "0009_service_roles"

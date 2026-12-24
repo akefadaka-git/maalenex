@@ -8,8 +8,8 @@ malformed context resolves to NULL and all tenant policies fail closed.
 """
 from uuid import NAMESPACE_URL, uuid5
 
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision = "0023_geo_tenant_rls_permissions"

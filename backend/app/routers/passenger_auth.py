@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.synthetic_data import require_synthetic_write
 from app.db.session import get_db
 from app.domains.audit.service import record_event
 from app.domains.identity.passenger_service import (
@@ -79,6 +80,10 @@ def _origin(request: Request) -> None:
 @router.post("/register", status_code=status.HTTP_201_CREATED)
 def register(payload: PassengerRegistration, request: Request, response: Response, db: Session = Depends(get_db)) -> dict:
     _origin(request)
+    require_synthetic_write(
+        identifiers=(payload.login_identifier,),
+        names=(payload.display_name,),
+    )
     identifier = _identifier(payload.login_identifier)
     password = payload.password.get_secret_value()
     if len(password) < 6 or len(password) > 128:
@@ -118,6 +123,7 @@ def current(context: PassengerContext = Depends(current_passenger_context)) -> d
 @router.patch("/profile")
 def update_profile(payload: PassengerProfileUpdate, request: Request, context: PassengerContext = Depends(current_passenger_context), db: Session = Depends(get_db)) -> dict:
     _csrf(request, context)
+    require_synthetic_write(names=(payload.display_name,))
     context.passenger.display_name = payload.display_name.strip()
     record_event(db, event_type="passenger.profile.updated", actor_type="passenger", actor_id=str(context.passenger.id), resource_type="passenger_account", resource_id=str(context.passenger.id), action="update_profile", outcome="success")
     db.commit()
