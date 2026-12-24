@@ -167,7 +167,7 @@ def _active_hold(db: Session, evidence_id: UUID) -> CargoDeliveryEvidenceHold | 
 
 def _restore_evidence_lifecycle_after_hold_release(db: Session, evidence: CargoDeliveryEvidence) -> None:
     """Keep evidence held until every legal hold and DPO suspension is released."""
-    db.flush()
+    # Session.scalar() autoflushes the released_at change before this query.
     if _active_hold(db, evidence.id) is not None:
         evidence.lifecycle_state = "held"
         return

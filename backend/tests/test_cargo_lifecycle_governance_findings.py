@@ -116,7 +116,7 @@ def test_ordinary_hold_release_requires_three_distinct_people(monkeypatch, relea
         id=hold.evidence_id, lifecycle_state="held",
         carrier_organization_id=uuid4(), dispatch_id=uuid4(),
     )
-    db = FakeDB([evidence, hold])
+    db = FakeDB([hold, evidence])
     monkeypatch.setattr(routes, "_allowed", lambda *args, **kwargs: True)
     monkeypatch.setattr(routes, "require_csrf", lambda *args, **kwargs: None)
 

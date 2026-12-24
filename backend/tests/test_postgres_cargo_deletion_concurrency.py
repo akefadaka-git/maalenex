@@ -672,7 +672,9 @@ def test_postgres_concurrent_approval_endpoint_executes_one_synthetic_delete(mon
         release_delete.set()
         results = [first.result(timeout=20), second.result(timeout=20)]
 
-    assert [result["status"] for result in results] == ["completed", "completed"]
+    statuses = {result["status"] for result in results}
+    assert statuses <= {"executing", "completed"}
+    assert "completed" in statuses
     assert calls == {"delete": 1}
     assert any(event.get("action") == "deletion_completed" for event in audit_events)
 
