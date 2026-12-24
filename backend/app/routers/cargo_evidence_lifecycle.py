@@ -1216,6 +1216,34 @@ def approve_and_execute_evidence_deletion(
         ).with_for_update())
         if evidence is None or item is None or intent is None:
             raise HTTPException(status_code=409, detail="Execution intent could not be re-locked safely.")
+
+        # The durable execution-claim commit releases row locks. Re-check every
+        # governance interlock after reacquiring the evidence lock and immediately
+        # before the provider boundary, so a hold or rights request cannot win
+        # the claim/re-lock gap and be bypassed.
+        final_governance_blockers = []
+        if _active_hold(db, evidence.id) is not None:
+            final_governance_blockers.append("active_legal_hold")
+        final_governance_blockers.extend(deletion_governance_blockers(db, evidence.id))
+        if final_governance_blockers:
+            intent.state = "manual_review"
+            intent.storage_outcome = "unknown"
+            intent.last_error_code = "governance_interlock_changed_before_storage"
+            intent.lease_owner = None
+            intent.lease_expires_at = None
+            _audit(
+                db, context=context, evidence=evidence,
+                action="deletion_recovery_required", outcome="blocked",
+                reason=",".join(final_governance_blockers),
+                metadata_extra={"operation_key": operation_key},
+            )
+            db.commit()
+            return {
+                "deletion_request_id": str(item.id),
+                "status": "manual_review",
+                "storage_outcome": "unknown",
+            }
+
         policy = _active_policy(db, evidence.retention_policy_version)
         copies = db.scalars(select(CargoDeliveryEvidenceCopyInventory).where(
             CargoDeliveryEvidenceCopyInventory.evidence_id == evidence.id,

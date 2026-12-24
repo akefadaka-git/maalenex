@@ -6,7 +6,8 @@ from threading import Barrier, Event, Lock
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, event, func, select
+from sqlalchemy.orm import Session as SQLAlchemySession
 
 from app.db.session import SessionLocal
 from app.domains.cargo.dispatch import CargoDispatch
@@ -841,3 +842,142 @@ def test_postgres_concurrent_dpo_suspension_cannot_cross_delete_boundary(monkeyp
         assert evidence.lifecycle_state == "deleted"
         assert active_holds == 0
         assert tombstones == 1
+
+
+def test_postgres_hold_created_in_claim_relock_gap_blocks_storage_delete(monkeypatch):
+    """A DPO hold committed after T2 must be observed before the storage call."""
+    from threading import current_thread
+    from types import SimpleNamespace
+
+    _intent_id, request_id = _seed_intents(count=1)[0]
+    batch = _SEEDED_BATCHES[-1]
+    evidence_id = UUID(batch["evidence_ids"][0])
+    approver_id = UUID(batch["approver_id"])
+    requester_id = UUID(batch["user_ids"][0])
+    verifier_id = UUID(batch["user_ids"][1])
+    now = datetime.now(UTC)
+    with SessionLocal() as db:
+        db.add(CargoDeliveryEvidenceClassification(
+            evidence_id=evidence_id,
+            classification_version=f"c3-gap-{uuid4().hex[:16]}",
+            personal_data_overlay=False,
+            sensitive_data_overlay=False,
+            status="reviewed",
+            classified_by=requester_id,
+            classified_at=now,
+        ))
+        db.commit()
+
+    target = SimpleNamespace(
+        provider="s3_compatible_unversioned",
+        endpoint_fingerprint="a" * 64,
+        bucket="synthetic-c3-bucket",
+        region="synthetic-region",
+    )
+    policy = SimpleNamespace(
+        version="synthetic-c3-policy",
+        legal_validation_reference="synthetic-legal",
+    )
+    decision = SimpleNamespace(
+        allowed=True,
+        policy_version="cargo-deletion-v1",
+        decision_code="deletion_allowed",
+        reason_codes=(),
+    )
+    claim_commit_reached = Event()
+    mutation_committed = Event()
+    calls = {"delete": 0}
+
+    monkeypatch.setattr(routes.settings, "cargo_evidence_deletion_enabled", True)
+    monkeypatch.setattr(routes, "require_csrf", lambda *args, **kwargs: None)
+    monkeypatch.setattr(routes, "_allowed", lambda *args, **kwargs: True)
+    monkeypatch.setattr(routes, "_active_policy", lambda *args, **kwargs: policy)
+    monkeypatch.setattr(routes, "build_deletion_facts", lambda *args, **kwargs: object())
+    monkeypatch.setattr(routes, "evaluate_deletion", lambda *args, **kwargs: decision)
+    monkeypatch.setattr(routes, "prepare_cargo_delivery_delete_target", lambda **kwargs: target)
+    monkeypatch.setattr(routes, "cargo_delete_target_matches_intent", lambda **kwargs: True)
+    monkeypatch.setattr(routes, "_audit", lambda *args, **kwargs: None)
+
+    def execute(**kwargs):
+        calls["delete"] += 1
+        pytest.fail("A newly committed DPO suspension must block the storage DELETE.")
+
+    monkeypatch.setattr(routes, "execute_cargo_delivery_delete", execute)
+    monkeypatch.setattr(
+        routes,
+        "reconcile_cargo_delivery_delete",
+        lambda **kwargs: pytest.fail("No provider call means no reconciliation."),
+    )
+
+    def pause_approval_after_claim_commit(session):
+        if current_thread().name.startswith("c3-approval") and not claim_commit_reached.is_set():
+            claim_commit_reached.set()
+            assert mutation_committed.wait(timeout=15), (
+                "concurrent DPO suspension did not commit in the claim/re-lock gap"
+            )
+
+    event.listen(SQLAlchemySession, "after_commit", pause_approval_after_claim_commit)
+    try:
+        def approve():
+            with SessionLocal() as db:
+                return routes.approve_and_execute_evidence_deletion(
+                    UUID(request_id),
+                    routes.EvidenceDeletionApproval(confirmation="approve"),
+                    SimpleNamespace(),
+                    SimpleNamespace(user=SimpleNamespace(id=approver_id)),
+                    db,
+                )
+
+        def create_suspension():
+            assert claim_commit_reached.wait(timeout=15), "approval did not commit its execution claim"
+            with SessionLocal() as db:
+                result = routes.create_evidence_dpo_suspension(
+                    evidence_id,
+                    routes.EvidenceDpoSuspensionCreate(
+                        suspension_reference="DPO-CLAIM-GAP-001",
+                        legal_basis="Independent preservation requirement during deletion approval.",
+                        review_due_at=datetime.now(UTC) + timedelta(days=7),
+                    ),
+                    SimpleNamespace(),
+                    SimpleNamespace(user=SimpleNamespace(id=verifier_id)),
+                    db,
+                )
+                mutation_committed.set()
+                return result
+
+        with ThreadPoolExecutor(max_workers=2, thread_name_prefix="c3-approval") as pool:
+            approval_future = pool.submit(approve)
+            mutation_future = pool.submit(create_suspension)
+            approval_result = approval_future.result(timeout=25)
+            mutation_result = mutation_future.result(timeout=25)
+    finally:
+        event.remove(SQLAlchemySession, "after_commit", pause_approval_after_claim_commit)
+
+    assert mutation_result["status"] == "active"
+    assert approval_result["status"] == "manual_review"
+    assert approval_result["storage_outcome"] == "unknown"
+    assert calls == {"delete": 0}
+
+    with SessionLocal() as db:
+        intent = db.scalar(select(CargoDeliveryEvidenceDeletionIntent).where(
+            CargoDeliveryEvidenceDeletionIntent.deletion_request_id == UUID(request_id)
+        ))
+        deletion_request = db.get(CargoDeliveryEvidenceDeletionRequest, UUID(request_id))
+        evidence = db.get(CargoDeliveryEvidence, evidence_id)
+        active_holds = db.scalar(select(func.count()).select_from(
+            CargoDeliveryEvidenceHold
+        ).where(
+            CargoDeliveryEvidenceHold.evidence_id == evidence_id,
+            CargoDeliveryEvidenceHold.released_at.is_(None),
+        ))
+        tombstones = db.scalar(select(func.count()).select_from(
+            CargoDeliveryEvidenceTombstone
+        ).where(CargoDeliveryEvidenceTombstone.deletion_request_id == UUID(request_id)))
+        assert intent is not None and intent.state == "manual_review"
+        assert intent.last_error_code == "governance_interlock_changed_before_storage"
+        assert intent.lease_owner is None and intent.lease_expires_at is None
+        assert deletion_request.status == "requested"
+        assert evidence.storage_deleted_at is None
+        assert evidence.lifecycle_state == "held"
+        assert active_holds == 1
+        assert tombstones == 0
