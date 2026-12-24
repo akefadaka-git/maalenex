@@ -215,14 +215,21 @@ def build_deletion_facts(
     )
     assessment_matches = (
         assessment is not None
+        and classification is not None
         and assessment.status == "approved"
         and assessment.policy_version == evidence.retention_policy_version
-        and assessment.classification_id == classification.id if classification is not None else False
+        and assessment.classification_id == classification.id
     )
-    deadline = assessment.selected_deadline if assessment_matches else None
-    obligations_resolved = bool(
-        assessment_matches and deadline is not None
+    selected_deadline = assessment.selected_deadline if assessment_matches else None
+    mandatory_deadline = assessment.mandatory_deadline if assessment_matches else None
+    # A selected class-specific deadline may extend, but must never shorten,
+    # the mandatory legal retention floor. Use the later applicable deadline.
+    deadline = (
+        max(selected_deadline, mandatory_deadline)
+        if selected_deadline is not None and mandatory_deadline is not None
+        else selected_deadline or mandatory_deadline
     )
+    obligations_resolved = bool(assessment_matches and deadline is not None)
     copy_inventory_complete = bool(copies) and all(
         copy.last_verified_at is not None
         and copy.lifecycle_status in {"present", "deleted", "not_present"}
