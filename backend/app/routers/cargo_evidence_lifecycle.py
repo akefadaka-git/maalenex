@@ -177,6 +177,26 @@ def _audit(db: Session, *, context: StaffContext, evidence: CargoDeliveryEvidenc
     )
 
 
+def _lock_evidence_then_child(db: Session, child_model, child_id: UUID):
+    """Serialize governance mutations through the evidence parent before child locks."""
+    candidate = db.scalar(select(child_model).where(child_model.id == child_id))
+    if candidate is None:
+        return None, None
+    evidence = db.scalar(
+        select(CargoDeliveryEvidence)
+        .where(CargoDeliveryEvidence.id == candidate.evidence_id)
+        .with_for_update()
+    )
+    if evidence is None:
+        return None, None
+    child = db.scalar(
+        select(child_model).where(child_model.id == child_id).with_for_update()
+    )
+    if child is None or child.evidence_id != evidence.id:
+        return None, None
+    return evidence, child
+
+
 @router.post("/dispatches/{dispatch_id}/delivery-proof/evidence-upload-intents", status_code=201)
 def create_lifecycle_upload_intent(
     dispatch_id: UUID, payload: EvidenceUploadIntentCreate, request: Request,
@@ -540,16 +560,13 @@ def review_evidence_hold(
     require_csrf(request, context)
     if not _allowed(db, context, "platform.cargo.delivery_proof.evidence.hold.review"):
         raise HTTPException(status_code=403, detail="Independent DPO hold-oversight permission is required.")
-    hold = db.scalar(select(CargoDeliveryEvidenceHold).where(
-        CargoDeliveryEvidenceHold.id == hold_id,
-    ).with_for_update())
+    evidence, hold = _lock_evidence_then_child(db, CargoDeliveryEvidenceHold, hold_id)
     if hold is None or hold.released_at is not None:
         raise HTTPException(status_code=404, detail="Active legal hold not found.")
     if hold.issued_by == context.user.id:
         raise HTTPException(status_code=409, detail="Hold issuer cannot provide the independent DPO oversight record.")
     hold.dpo_reviewed_by = context.user.id
     hold.dpo_reviewed_at = datetime.now(UTC)
-    evidence = db.get(CargoDeliveryEvidence, hold.evidence_id)
     _audit(
         db, context=context, evidence=evidence, action="hold_dpo_reviewed", outcome="success",
         reason=f"{payload.outcome}:{payload.note}",
@@ -567,9 +584,7 @@ def release_evidence_hold(
     require_csrf(request, context)
     if not _allowed(db, context, "platform.cargo.delivery_proof.evidence.hold.manage"):
         raise HTTPException(status_code=403, detail="Legal/Compliance evidence-hold permission is required.")
-    hold = db.scalar(select(CargoDeliveryEvidenceHold).where(
-        CargoDeliveryEvidenceHold.id == hold_id,
-    ).with_for_update())
+    evidence, hold = _lock_evidence_then_child(db, CargoDeliveryEvidenceHold, hold_id)
     if hold is None or hold.released_at is not None:
         raise HTTPException(status_code=404, detail="Active legal hold not found.")
     if hold.case_reference.startswith(DPO_SUSPENSION_PREFIX):
@@ -579,7 +594,6 @@ def release_evidence_hold(
     hold.released_by = context.user.id
     hold.released_at = datetime.now(UTC)
     hold.release_note = payload.note
-    evidence = db.get(CargoDeliveryEvidence, hold.evidence_id)
     evidence.lifecycle_state = (
         "attached" if evidence.delivery_proof_id
         else "verified" if evidence.verified_at is not None
@@ -630,9 +644,9 @@ def release_evidence_dpo_suspension(
     require_csrf(request, context)
     if not _allowed(db, context, "platform.cargo.delivery_proof.evidence.hold.manage"):
         raise HTTPException(status_code=403, detail="DPO suspension release permission is required.")
-    suspension = db.scalar(select(CargoDeliveryEvidenceHold).where(
-        CargoDeliveryEvidenceHold.id == suspension_id,
-    ).with_for_update())
+    evidence, suspension = _lock_evidence_then_child(
+        db, CargoDeliveryEvidenceHold, suspension_id,
+    )
     if (suspension is None or suspension.released_at is not None
             or not suspension.case_reference.startswith(DPO_SUSPENSION_PREFIX)):
         raise HTTPException(status_code=404, detail="Active DPO suspension not found.")
@@ -655,7 +669,6 @@ def release_evidence_dpo_suspension(
     suspension.released_by = context.user.id
     suspension.released_at = datetime.now(UTC)
     suspension.release_note = payload.note
-    evidence = db.get(CargoDeliveryEvidence, suspension.evidence_id)
     _audit(db, context=context, evidence=evidence, action="dpo_suspension_released",
            outcome="success", reason=payload.note)
     db.commit()
@@ -826,17 +839,24 @@ def verify_evidence_deletion_dry_run(
         raise HTTPException(status_code=409, detail="Cargo evidence deletion is disabled pending Legal/DPO/Owner approval.")
     if not _allowed(db, context, "platform.cargo.delivery_proof.evidence.deletion.verify"):
         raise HTTPException(status_code=403, detail="Independent deletion verification permission is required.")
+    candidate = db.scalar(select(CargoDeliveryEvidenceDeletionRequest).where(
+        CargoDeliveryEvidenceDeletionRequest.id == request_id,
+    ))
+    if candidate is None:
+        raise HTTPException(status_code=404, detail="Deletion request not found.")
+    evidence = db.scalar(select(CargoDeliveryEvidence).where(
+        CargoDeliveryEvidence.id == candidate.evidence_id,
+    ).with_for_update())
+    if evidence is None:
+        raise HTTPException(status_code=409, detail="Evidence is missing; verification fails closed.")
     item = db.scalar(select(CargoDeliveryEvidenceDeletionRequest).where(
         CargoDeliveryEvidenceDeletionRequest.id == request_id,
     ).with_for_update())
-    if item is None:
-        raise HTTPException(status_code=404, detail="Deletion request not found.")
+    if item is None or item.evidence_id != evidence.id:
+        raise HTTPException(status_code=409, detail="Deletion request changed during verification.")
     if item.requested_by == context.user.id:
         raise HTTPException(status_code=409, detail="Deletion verification requires a distinct person.")
-    evidence = db.scalar(select(CargoDeliveryEvidence).where(
-        CargoDeliveryEvidence.id == item.evidence_id,
-    ).with_for_update())
-    if evidence is None or _active_hold(db, evidence.id):
+    if _active_hold(db, evidence.id):
         raise HTTPException(status_code=409, detail="Evidence is missing or subject to an active legal hold.")
     governance_blockers = deletion_governance_blockers(db, evidence.id)
     if governance_blockers:
@@ -869,20 +889,25 @@ def approve_and_execute_evidence_deletion(
         raise HTTPException(status_code=409, detail="Cargo evidence deletion is disabled pending Legal/DPO/Owner approval.")
     if not _allowed(db, context, "platform.cargo.delivery_proof.evidence.delete"):
         raise HTTPException(status_code=403, detail="Platform evidence-deletion permission is required.")
+    candidate = db.scalar(select(CargoDeliveryEvidenceDeletionRequest).where(
+        CargoDeliveryEvidenceDeletionRequest.id == request_id,
+    ))
+    if candidate is None:
+        raise HTTPException(status_code=404, detail="Deletion request not found.")
+    evidence = db.scalar(select(CargoDeliveryEvidence).where(
+        CargoDeliveryEvidence.id == candidate.evidence_id,
+    ).with_for_update())
+    if evidence is None:
+        raise HTTPException(status_code=409, detail="Evidence is missing; deletion fails closed.")
     item = db.scalar(select(CargoDeliveryEvidenceDeletionRequest).where(
         CargoDeliveryEvidenceDeletionRequest.id == request_id,
     ).with_for_update())
-    if item is None:
-        raise HTTPException(status_code=404, detail="Deletion request not found.")
+    if item is None or item.evidence_id != evidence.id:
+        raise HTTPException(status_code=409, detail="Deletion request changed during approval.")
     if item.status == "completed":
         return {"deletion_request_id": str(item.id), "status": "completed"}
     if item.status not in {"requested", "failed"} or item.requested_by == context.user.id or item.verified_by is None or item.verified_by == context.user.id:
         raise HTTPException(status_code=409, detail="Approval requires distinct requester, verifier and approver identities.")
-    evidence = db.scalar(select(CargoDeliveryEvidence).where(
-        CargoDeliveryEvidence.id == item.evidence_id,
-    ).with_for_update())
-    if evidence is None:
-        raise HTTPException(status_code=409, detail="Evidence is missing; deletion fails closed.")
     if _active_hold(db, evidence.id):
         raise HTTPException(status_code=409, detail="Active legal hold prevents deletion.")
     governance_blockers = deletion_governance_blockers(db, evidence.id)
