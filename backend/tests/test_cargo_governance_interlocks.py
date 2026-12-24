@@ -369,6 +369,7 @@ def test_final_deletion_audit_records_policy_and_decision_tuple(monkeypatch, blo
     monkeypatch.setattr(routes, "_active_hold", lambda *args, **kwargs: None)
     monkeypatch.setattr(routes, "deletion_governance_blockers", lambda *args, **kwargs: ())
     monkeypatch.setattr(routes, "_active_policy", lambda *args, **kwargs: policy)
+    monkeypatch.setattr(routes, "_claim_cargo_deletion_execution", lambda *args, **kwargs: True)
     monkeypatch.setattr(routes, "build_deletion_facts", lambda *args, **kwargs: facts)
     monkeypatch.setattr(routes, "_audit", lambda *args, **kwargs: audit_events.append(kwargs))
     monkeypatch.setattr(routes, "prepare_cargo_delivery_delete_target", lambda **kwargs: target)
