@@ -83,7 +83,6 @@ jobs:
           tests/test_cargo_deletion_facts_adapter.py
           tests/test_cargo_deletion_intents.py
           tests/test_postgres_cargo_deletion_concurrency.py
-          tests/test_postgres_cargo_deletion_concurrency.py
           tests/test_cargo_deletion_intent_migration.py
           tests/test_cargo_governance_interlocks.py
           tests/test_cargo_evidence_lifecycle_routes.py
@@ -100,6 +99,7 @@ jobs:
           app/routers/cargo_evidence_lifecycle.py
           migrations/versions/0031_cargo_deletion_execution_intents.py
           tests/test_cargo_deletion_intents.py
+          tests/test_postgres_cargo_deletion_concurrency.py
           tests/test_cargo_deletion_decision.py
           tests/test_cargo_deletion_facts_adapter.py
           tests/test_cargo_deletion_intent_migration.py
