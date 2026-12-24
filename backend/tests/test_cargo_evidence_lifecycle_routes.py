@@ -91,8 +91,10 @@ def test_platform_download_succeeds_only_with_case_grant(monkeypatch):
 
 def test_dpo_cannot_review_own_legal_hold(monkeypatch):
     user_id, hold_id = uuid4(), uuid4()
-    hold = SimpleNamespace(id=hold_id, issued_by=user_id, released_at=None)
-    db = FakeDB(scalars=[hold])
+    evidence_id = uuid4()
+    hold = SimpleNamespace(id=hold_id, evidence_id=evidence_id, issued_by=user_id, released_at=None)
+    evidence = SimpleNamespace(id=evidence_id)
+    db = FakeDB(scalars=[hold, evidence, hold])
     monkeypatch.setattr(routes, "_allowed", lambda *args, **kwargs: True)
     monkeypatch.setattr(routes, "require_csrf", lambda *args, **kwargs: None)
     with pytest.raises(HTTPException) as error:
@@ -124,8 +126,12 @@ def test_retention_deletion_request_fails_closed_without_active_policy(monkeypat
 
 def test_deletion_approval_requires_a_distinct_second_person(monkeypatch):
     user_id, request_id = uuid4(), uuid4()
-    item = SimpleNamespace(id=request_id, status="requested", requested_by=user_id)
-    db = FakeDB(scalars=[item])
+    evidence_id = uuid4()
+    item = SimpleNamespace(
+        id=request_id, evidence_id=evidence_id, status="requested", requested_by=user_id,
+    )
+    evidence = SimpleNamespace(id=evidence_id)
+    db = FakeDB(scalars=[item, evidence, item])
     monkeypatch.setattr(routes, "_allowed", lambda *args, **kwargs: True)
     monkeypatch.setattr(routes, "require_csrf", lambda *args, **kwargs: None)
     with pytest.raises(HTTPException) as error:
