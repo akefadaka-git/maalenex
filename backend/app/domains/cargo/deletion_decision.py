@@ -160,8 +160,8 @@ def build_deletion_facts(
         select(CargoDeliveryEvidenceRetentionAssessment)
         .where(CargoDeliveryEvidenceRetentionAssessment.evidence_id == evidence.id)
         .order_by(
-            CargoDeliveryEvidenceRetentionAssessment.assessed_at.desc(),
             CargoDeliveryEvidenceRetentionAssessment.created_at.desc(),
+            CargoDeliveryEvidenceRetentionAssessment.assessed_at.desc(),
             CargoDeliveryEvidenceRetentionAssessment.id.desc(),
         )
         .limit(1)
@@ -221,7 +221,7 @@ def build_deletion_facts(
     )
     deadline = assessment.selected_deadline if assessment_matches else None
     obligations_resolved = bool(
-        assessment_matches and deadline is not None and assessment.mandatory_deadline is not None
+        assessment_matches and deadline is not None
     )
     copy_inventory_complete = bool(copies) and all(
         copy.last_verified_at is not None
