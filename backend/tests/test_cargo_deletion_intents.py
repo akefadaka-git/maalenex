@@ -142,6 +142,7 @@ def test_recovery_target_must_match_every_persisted_identity_field(monkeypatch):
     target = _target(monkeypatch, fake)
     object_key = target.object_key
     intent = SimpleNamespace(
+        operation_key="cargo-evidence-delete:v1:recovery",
         provider=target.provider,
         endpoint_fingerprint=target.endpoint_fingerprint,
         bucket=target.bucket,
@@ -150,8 +151,10 @@ def test_recovery_target_must_match_every_persisted_identity_field(monkeypatch):
     )
     assert object_storage.cargo_delete_target_matches_intent(
         target=target, intent=intent, object_key=object_key,
+        operation_key="cargo-evidence-delete:v1:recovery",
     )
     for field, changed in (
+        ("operation_key", "cargo-evidence-delete:v1:other"),
         ("provider", "different-provider"),
         ("endpoint_fingerprint", "0" * 64),
         ("bucket", "different-bucket"),
@@ -162,7 +165,16 @@ def test_recovery_target_must_match_every_persisted_identity_field(monkeypatch):
         setattr(drifted, field, changed)
         assert not object_storage.cargo_delete_target_matches_intent(
             target=target, intent=drifted, object_key=object_key,
+            operation_key="cargo-evidence-delete:v1:recovery",
         )
+    drifted_target = SimpleNamespace(**vars(target))
+    drifted_target.object_key = "cargo-delivery/org/dispatch/other-object"
+    assert not object_storage.cargo_delete_target_matches_intent(
+        target=drifted_target,
+        intent=intent,
+        object_key=object_key,
+        operation_key="cargo-evidence-delete:v1:recovery",
+    )
 
 
 def test_runtime_storage_configuration_drift_blocks_delete_and_reconciliation(monkeypatch):
@@ -227,3 +239,19 @@ def test_finalization_commit_failure_rolls_back_and_preserves_recovery_path():
         routes._commit_cargo_deletion_completion(db)
     assert db.commit_calls == 1
     assert db.rollback_calls == 1
+
+
+
+def test_bucket_versioning_drift_blocks_delete_and_reconciliation(monkeypatch):
+    fake = FakeS3()
+    target = _target(monkeypatch, fake)
+    fake.versioning = {"Status": "Enabled"}
+    with pytest.raises(object_storage.StorageNotConfigured, match="Bucket versioning changed"):
+        object_storage.execute_cargo_delivery_delete(
+            target=target, operation_key="cargo-evidence-delete:v1:versioning-drift",
+        )
+    with pytest.raises(object_storage.StorageNotConfigured, match="Bucket versioning changed"):
+        object_storage.reconcile_cargo_delivery_delete(
+            target=target, operation_key="cargo-evidence-delete:v1:versioning-drift",
+        )
+    assert fake.delete_calls == 0

@@ -278,10 +278,15 @@ def prepare_cargo_delivery_delete_target(
 
 
 
-def cargo_delete_target_matches_intent(*, target: CargoDeleteTarget, intent: Any, object_key: str) -> bool:
-    """Prove a recovery target is identical to the durable original execution target."""
+def cargo_delete_target_matches_intent(
+    *, target: CargoDeleteTarget, intent: Any, object_key: str, operation_key: str,
+) -> bool:
+    """Prove recovery retains the exact target and stable application operation identity."""
     return (
-        target.provider == intent.provider
+        target.object_key == object_key
+        and intent.operation_key == operation_key
+        and target.versioning_status == "Disabled"
+        and target.provider == intent.provider
         and target.endpoint_fingerprint == intent.endpoint_fingerprint
         and target.bucket == intent.bucket
         and target.region == intent.region
@@ -289,8 +294,8 @@ def cargo_delete_target_matches_intent(*, target: CargoDeleteTarget, intent: Any
     )
 
 
-def _assert_cargo_delete_target_configuration(target: CargoDeleteTarget) -> None:
-    """Prevent a prepared target from silently following changed runtime configuration."""
+def _validated_cargo_delete_client(target: CargoDeleteTarget) -> Any:
+    """Return one client bound to the original config after rechecking unversioned semantics."""
     endpoint = str(settings.object_storage_endpoint or "")
     if (
         not settings.object_storage_enabled
@@ -303,6 +308,19 @@ def _assert_cargo_delete_target_configuration(target: CargoDeleteTarget) -> None
         raise StorageNotConfigured(
             "Storage configuration no longer matches the immutable deletion target."
         )
+    client = _client()
+    try:
+        versioning = client.get_bucket_versioning(Bucket=target.bucket)
+    except (BotoCoreError, ClientError) as exc:
+        raise StorageOperationFailed(
+            "Bucket versioning state cannot be re-established; storage operation was not attempted."
+        ) from exc
+    current_status = str(versioning.get("Status") or "Disabled")
+    if current_status != target.versioning_status or current_status in {"Enabled", "Suspended"}:
+        raise StorageNotConfigured(
+            "Bucket versioning changed after target preparation; storage operation was not attempted."
+        )
+    return client
 
 
 
@@ -312,9 +330,9 @@ def execute_cargo_delivery_delete(
     """Issue one delete request. A transport exception is UNKNOWN, not retryable failure."""
     if not operation_key or len(operation_key) > 160:
         raise InvalidStoredObject("A stable deletion operation key is required.")
-    _assert_cargo_delete_target_configuration(target)
+    client = _validated_cargo_delete_client(target)
     try:
-        response = _client().delete_object(Bucket=target.bucket, Key=target.object_key)
+        response = client.delete_object(Bucket=target.bucket, Key=target.object_key)
     except (BotoCoreError, ClientError) as exc:
         response = getattr(exc, "response", None)
         error = response.get("Error", {}).get("Code") if isinstance(response, dict) else None
@@ -336,9 +354,9 @@ def reconcile_cargo_delivery_delete(
     """Reconcile by checking the exact key; absence on an unversioned bucket is final."""
     if not operation_key or len(operation_key) > 160:
         raise InvalidStoredObject("A stable deletion operation key is required.")
-    _assert_cargo_delete_target_configuration(target)
+    client = _validated_cargo_delete_client(target)
     try:
-        _client().head_object(Bucket=target.bucket, Key=target.object_key)
+        client.head_object(Bucket=target.bucket, Key=target.object_key)
         return CargoDeleteOutcome(outcome="not_deleted")
     except (BotoCoreError, ClientError) as exc:
         response = getattr(exc, "response", None)

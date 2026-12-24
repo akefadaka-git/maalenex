@@ -1048,6 +1048,7 @@ def approve_and_execute_evidence_deletion(
         raise HTTPException(status_code=409, detail="Unknown deletion intent state; manual review is required.")
     if not cargo_delete_target_matches_intent(
         target=target, intent=intent, object_key=evidence.object_key,
+        operation_key=operation_key,
     ):
         intent.state = "manual_review"
         intent.storage_outcome = "unknown"
