@@ -81,7 +81,10 @@ def test_dpo_suspension_release_requires_three_distinct_people(monkeypatch):
         released_at=None, issued_by=issuer, dpo_reviewed_by=reviewer,
         dpo_reviewed_at=datetime.now(UTC), released_by=None, release_note=None,
     )
-    evidence = SimpleNamespace(id=evidence_id, dispatch_id=uuid4(), carrier_organization_id=uuid4())
+    evidence = SimpleNamespace(
+        id=evidence_id, dispatch_id=uuid4(), carrier_organization_id=uuid4(),
+        delivery_proof_id=uuid4(), verified_at=datetime.now(UTC),
+    )
     review_event = SimpleNamespace(metadata_redacted={
         "hold_id": str(suspension.id), "review_outcome": "release_recommended",
     })
