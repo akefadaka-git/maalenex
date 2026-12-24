@@ -6,7 +6,7 @@ Revises: 0030_ledger_integrity
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0031_cargo_deletion_execution_intents"
+revision = "0031_cargo_delete_intents"
 down_revision = "0030_ledger_integrity"
 branch_labels = None
 depends_on = None

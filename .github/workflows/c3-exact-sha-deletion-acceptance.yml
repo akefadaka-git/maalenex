@@ -12,7 +12,7 @@ on:
       - backend/app/domains/cargo/manifest.py
       - backend/app/domains/fleet/object_storage.py
       - backend/app/routers/cargo_evidence_lifecycle.py
-      - backend/migrations/versions/0031_cargo_deletion_execution_intents.py
+      - backend/migrations/versions/0031_cargo_delete_intents.py
       - backend/tests/test_cargo_deletion_intents.py
       - backend/tests/test_cargo_deletion_decision.py
       - backend/tests/test_cargo_deletion_facts_adapter.py
@@ -70,9 +70,9 @@ jobs:
         run: python -m pip install -e ".[dev]"
       - name: Validate C3 migration upgrade and empty-ledger rollback
         run: |
-          alembic upgrade 0031_cargo_deletion_execution_intents
+          alembic upgrade 0031_cargo_delete_intents
           alembic downgrade 0030_ledger_integrity
-          alembic upgrade 0031_cargo_deletion_execution_intents
+          alembic upgrade 0031_cargo_delete_intents
       - name: Run focused C3 deletion and lifecycle regressions
         run: >-
           pytest -q
@@ -93,7 +93,7 @@ jobs:
           app/domains/cargo/deletion_decision.py
           app/domains/fleet/object_storage.py
           app/routers/cargo_evidence_lifecycle.py
-          migrations/versions/0031_cargo_deletion_execution_intents.py
+          migrations/versions/0031_cargo_delete_intents.py
           tests/test_cargo_deletion_intents.py
           tests/test_cargo_deletion_decision.py
           tests/test_cargo_deletion_facts_adapter.py
