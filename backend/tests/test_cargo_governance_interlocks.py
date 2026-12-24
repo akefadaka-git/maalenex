@@ -361,6 +361,7 @@ def test_final_deletion_audit_records_policy_and_decision_tuple(monkeypatch, blo
         provider="s3_compatible_unversioned",
         endpoint_fingerprint="a" * 64,
         bucket="bucket", region="region", object_key=evidence.object_key,
+        versioning_status="Disabled",
     )
     monkeypatch.setattr(routes.settings, "cargo_evidence_deletion_enabled", True)
     monkeypatch.setattr(routes, "_allowed", lambda *args, **kwargs: True)
