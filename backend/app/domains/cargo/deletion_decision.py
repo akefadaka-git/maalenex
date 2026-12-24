@@ -113,3 +113,160 @@ def evaluate_deletion(facts: DeletionFacts) -> DeletionDecision:
         decision_code=reasons[0] if reasons else "deletion_allowed",
         reason_codes=reasons,
     )
+
+
+
+def build_deletion_facts(
+    db,
+    *,
+    evidence,
+    deletion_request,
+    approver_id,
+    now,
+    deletion_enabled,
+):
+    """Build a fresh fail-closed snapshot from persisted cargo governance records.
+
+    All reads are intentionally performed for each call. Call inside the final
+    approval transaction after locking the deletion request and evidence rows.
+    """
+    from sqlalchemy import select
+
+    from app.domains.cargo.evidence_lifecycle import (
+        CargoDeliveryEvidenceClassification,
+        CargoDeliveryEvidenceCopyInventory,
+        CargoDeliveryEvidenceHold,
+        CargoDeliveryEvidenceRetentionAssessment,
+        CargoDeliveryEvidenceRetentionPolicy,
+    )
+    from app.domains.cargo.governance_interlocks import (
+        DPO_SUSPENSION_PREFIX,
+        has_blocking_rights_request,
+    )
+
+    if evidence is None:
+        return None
+
+    classification = db.scalar(
+        select(CargoDeliveryEvidenceClassification)
+        .where(CargoDeliveryEvidenceClassification.evidence_id == evidence.id)
+        .order_by(
+            CargoDeliveryEvidenceClassification.created_at.desc(),
+            CargoDeliveryEvidenceClassification.id.desc(),
+        )
+        .limit(1)
+    )
+    assessment = db.scalar(
+        select(CargoDeliveryEvidenceRetentionAssessment)
+        .where(CargoDeliveryEvidenceRetentionAssessment.evidence_id == evidence.id)
+        .order_by(
+            CargoDeliveryEvidenceRetentionAssessment.assessed_at.desc(),
+            CargoDeliveryEvidenceRetentionAssessment.created_at.desc(),
+            CargoDeliveryEvidenceRetentionAssessment.id.desc(),
+        )
+        .limit(1)
+    )
+    policy = None
+    if evidence.retention_policy_version:
+        policy = db.scalar(
+            select(CargoDeliveryEvidenceRetentionPolicy).where(
+                CargoDeliveryEvidenceRetentionPolicy.version == evidence.retention_policy_version,
+                CargoDeliveryEvidenceRetentionPolicy.status == "active",
+            )
+        )
+    holds = db.scalars(
+        select(CargoDeliveryEvidenceHold).where(
+            CargoDeliveryEvidenceHold.evidence_id == evidence.id,
+            CargoDeliveryEvidenceHold.released_at.is_(None),
+        )
+    ).all()
+    copies = db.scalars(
+        select(CargoDeliveryEvidenceCopyInventory)
+        .where(CargoDeliveryEvidenceCopyInventory.evidence_id == evidence.id)
+        .order_by(CargoDeliveryEvidenceCopyInventory.copy_class,
+                  CargoDeliveryEvidenceCopyInventory.object_key_reference)
+    ).all()
+
+    policy_approved = policy is not None and all(
+        getattr(policy, field, None) is not None
+        for field in (
+            "retention_months", "legal_validation_reference", "validated_by",
+            "legal_validated_at", "dpo_review_reference", "dpo_reviewed_by",
+            "dpo_reviewed_at", "owner_decision_reference", "owner_approved_by",
+            "owner_approved_at", "activated_by", "activated_at",
+        )
+    )
+    classification_complete = (
+        classification is not None
+        and classification.status == "reviewed"
+        and evidence.classification_status == "ordinary"
+        and evidence.retention_dpo_reviewed_at is not None
+    )
+    sensitive_review_complete = (
+        classification_complete
+        and (
+            not classification.sensitive_data_overlay
+            or (
+                classification.reviewed_by is not None
+                and classification.reviewed_at is not None
+                and classification.reviewed_by != classification.classified_by
+            )
+        )
+    )
+    assessment_matches = (
+        assessment is not None
+        and assessment.status == "approved"
+        and assessment.policy_version == evidence.retention_policy_version
+        and assessment.classification_id == classification.id if classification is not None else False
+    )
+    deadline = assessment.selected_deadline if assessment_matches else None
+    obligations_resolved = bool(
+        assessment_matches and deadline is not None and assessment.mandatory_deadline is not None
+    )
+    copy_inventory_complete = bool(copies) and all(
+        copy.last_verified_at is not None
+        and copy.lifecycle_status in {"present", "deleted", "not_present"}
+        and copy.provider_reference
+        and copy.object_key_reference
+        for copy in copies
+    )
+    secondary_copies_clear = copy_inventory_complete and all(
+        copy.copy_class == "primary" or copy.lifecycle_status in {"deleted", "not_present"}
+        for copy in copies
+    )
+    primary_copy_available = any(
+        copy.copy_class == "primary"
+        and copy.lifecycle_status == "present"
+        and copy.last_verified_at is not None
+        for copy in copies
+    )
+    active_dpo_suspension = any(
+        hold.case_reference.startswith(DPO_SUSPENSION_PREFIX) for hold in holds
+    )
+    return DeletionFacts(
+        deletion_enabled=deletion_enabled is True,
+        evidence_exists=True,
+        already_deleted=evidence.storage_deleted_at is not None,
+        retention_obligations_resolved=obligations_resolved,
+        rights_requests_clear=not has_blocking_rights_request(db, evidence.id),
+        legal_holds_clear=not any(
+            not hold.case_reference.startswith(DPO_SUSPENSION_PREFIX) for hold in holds
+        ),
+        dpo_suspensions_clear=not active_dpo_suspension,
+        classification_complete=classification_complete,
+        sensitive_review_complete=sensitive_review_complete,
+        retention_policy_approved=policy_approved,
+        retention_expired=bool(deadline is not None and deadline <= now),
+        copy_inventory_complete=copy_inventory_complete,
+        secondary_copies_clear=secondary_copies_clear,
+        primary_copy_available=primary_copy_available,
+        request_executable=(
+            deletion_request.status in {"requested", "failed"}
+            and deletion_request.copy_reconciliation_status == "verified"
+            and bool(deletion_request.dry_run_reference)
+            and deletion_request.verified_at is not None
+        ),
+        requester_id=str(deletion_request.requested_by) if deletion_request.requested_by else None,
+        verifier_id=str(deletion_request.verified_by) if deletion_request.verified_by else None,
+        approver_id=str(approver_id) if approver_id else None,
+    )
