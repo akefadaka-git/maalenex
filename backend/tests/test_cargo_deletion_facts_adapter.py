@@ -7,13 +7,6 @@ from sqlalchemy.orm import Session
 
 from app.db.base import Base
 
-# Register the two FK targets used by the cargo governance tables without
-# importing unrelated application domains into this focused SQLite test.
-for table_name in ("cargo_delivery_evidence", "staff_users"):
-    if table_name not in Base.metadata.tables:
-        from sqlalchemy import Table
-        Table(table_name, Base.metadata, Column("id", Uuid(as_uuid=True), primary_key=True))
-
 from app.domains.cargo.evidence_lifecycle import (
     CargoDeliveryEvidenceClassification,
     CargoDeliveryEvidenceCopyInventory,
@@ -22,6 +15,18 @@ from app.domains.cargo.evidence_lifecycle import (
     CargoDeliveryEvidenceRetentionPolicy,
     CargoDeliveryEvidenceRightsRequest,
 )
+
+# The lifecycle models own cargo_delivery_evidence. Only stub the unrelated
+# staff table needed to resolve foreign keys in this isolated SQLite schema.
+from sqlalchemy import Table
+
+if "staff_users" not in Base.metadata.tables:
+    Table(
+        "staff_users",
+        Base.metadata,
+        Column("id", Uuid(as_uuid=True), primary_key=True),
+    )
+
 from app.domains.cargo.deletion_decision import build_deletion_facts, evaluate_deletion
 
 
