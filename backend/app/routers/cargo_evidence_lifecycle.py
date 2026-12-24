@@ -916,6 +916,17 @@ def approve_and_execute_evidence_deletion(
         raise HTTPException(status_code=409, detail="Deletion decision input is unavailable; deletion fails closed.")
     decision = evaluate_deletion(decision_facts)
     if not decision.allowed:
+        _audit(
+            db, context=context, evidence=evidence, action="deletion_decision_denied",
+            outcome="denied", reason=decision.decision_code,
+            metadata_extra={
+                "policy_version": decision.policy_version,
+                "retention_policy_version": policy.version,
+                "decision_code": decision.decision_code,
+                "reason_codes": list(decision.reason_codes),
+            },
+        )
+        db.commit()
         raise HTTPException(
             status_code=409,
             detail="Unified deletion decision blocked execution: "
@@ -973,6 +984,15 @@ def approve_and_execute_evidence_deletion(
     ))
     evidence.lifecycle_state = "deleted"
     evidence.deletion_failure_code = None
-    _audit(db, context=context, evidence=evidence, action="deletion_completed", outcome="success")
+    _audit(
+        db, context=context, evidence=evidence, action="deletion_completed",
+        outcome="success",
+        metadata_extra={
+            "policy_version": decision.policy_version,
+            "retention_policy_version": policy.version,
+            "decision_code": decision.decision_code,
+            "reason_codes": list(decision.reason_codes),
+        },
+    )
     db.commit()
     return {"deletion_request_id": str(item.id), "status": "completed", "evidence_metadata_preserved": True}
