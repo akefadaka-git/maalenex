@@ -93,7 +93,7 @@ jobs:
           app/domains/cargo/deletion_decision.py
           app/domains/fleet/object_storage.py
           app/routers/cargo_evidence_lifecycle.py
-          migrations/versions/0031_cargo_delete_intents.py
+          migrations/versions/0031_cargo_deletion_execution_intents.py
           tests/test_cargo_deletion_intents.py
           tests/test_cargo_deletion_decision.py
           tests/test_cargo_deletion_facts_adapter.py
