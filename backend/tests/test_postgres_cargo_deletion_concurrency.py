@@ -286,6 +286,7 @@ def test_postgres_crash_boundaries_preserve_recoverable_intent_states():
         assert intent is not None
         assert intent.state == "confirmed_deleted"
         intent.state = "completed"
+        intent.completed_at = datetime.now(UTC)
         db.flush()
         db.rollback()
     with SessionLocal() as db:
@@ -293,6 +294,7 @@ def test_postgres_crash_boundaries_preserve_recoverable_intent_states():
         assert intent is not None
         assert intent.state == "confirmed_deleted"
         intent.state = "completed"
+        intent.completed_at = datetime.now(UTC)
         db.commit()
     with SessionLocal() as db:
         intent = db.get(CargoDeliveryEvidenceDeletionIntent, UUID(provider_success_id))
