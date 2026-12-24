@@ -1026,6 +1026,13 @@ def approve_and_execute_evidence_deletion(
             "status": "manual_review",
             "storage_outcome": intent.storage_outcome,
         }
+    if intent.state == "cancelled":
+        raise HTTPException(status_code=409, detail="This deletion intent is terminally cancelled.")
+    if intent.state not in {
+        "prepared", "executing", "outcome_unknown",
+        "confirmed_not_deleted", "confirmed_deleted",
+    }:
+        raise HTTPException(status_code=409, detail="Unknown deletion intent state; manual review is required.")
     if intent.state == "executing":
         if intent.lease_expires_at is not None and intent.lease_expires_at > now:
             return {"deletion_request_id": str(item.id), "status": "executing"}
