@@ -286,7 +286,8 @@ def execute_cargo_delivery_delete(
     try:
         response = _client().delete_object(Bucket=target.bucket, Key=target.object_key)
     except (BotoCoreError, ClientError) as exc:
-        error = getattr(exc, "response", {}).get("Error", {}).get("Code")
+        response = getattr(exc, "response", None)
+        error = response.get("Error", {}).get("Code") if isinstance(response, dict) else None
         return CargoDeleteOutcome(
             outcome="unknown",
             error_code=str(error or "storage_response_unknown")[:80],
@@ -309,8 +310,9 @@ def reconcile_cargo_delivery_delete(
         _client().head_object(Bucket=target.bucket, Key=target.object_key)
         return CargoDeleteOutcome(outcome="not_deleted")
     except (BotoCoreError, ClientError) as exc:
-        error = getattr(exc, "response", {}).get("Error", {}).get("Code")
-        status = getattr(exc, "response", {}).get("ResponseMetadata", {}).get("HTTPStatusCode")
+        response = getattr(exc, "response", None)
+        error = response.get("Error", {}).get("Code") if isinstance(response, dict) else None
+        status = response.get("ResponseMetadata", {}).get("HTTPStatusCode") if isinstance(response, dict) else None
         if error in {"404", "NoSuchKey", "NotFound"} or status == 404:
             return CargoDeleteOutcome(outcome="deleted")
         return CargoDeleteOutcome(
