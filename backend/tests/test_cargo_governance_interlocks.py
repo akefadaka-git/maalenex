@@ -221,8 +221,9 @@ def test_final_approval_reloads_facts_after_dry_run_and_never_deletes_on_new_rig
         last_verified_at=datetime.now(UTC), provider_reference="private-store",
         region="eu", object_key_reference=evidence.object_key,
     )
+    scalar_values = iter([item, evidence])
     db = SimpleNamespace(
-        scalar=iter([item, evidence]).__next__,
+        scalar=lambda statement: next(scalar_values),
         scalars=lambda statement: SimpleNamespace(all=lambda: [primary]),
         add=lambda value: None, flush=lambda: None, commit=lambda: None,
     )
