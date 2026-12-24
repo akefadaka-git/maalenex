@@ -12,6 +12,7 @@ from app.db.session import SessionLocal
 from app.domains.cargo.dispatch import CargoDispatch
 from app.domains.cargo.evidence_lifecycle import (
     CargoDeliveryEvidence,
+    CargoDeliveryEvidenceCopyInventory,
     CargoDeliveryEvidenceDeletionIntent,
     CargoDeliveryEvidenceDeletionRequest,
 )
@@ -36,12 +37,22 @@ def _seed_intents(*, count: int, initial_state: str = "prepared") -> list[tuple[
             display_name="Synthetic C3 concurrency operator",
             status="approved",
         )
-        user = User(
-            login_identifier=f"c3-{uuid4().hex}@example.test",
-            display_name="Synthetic C3 concurrency actor",
+        requester = User(
+            login_identifier=f"c3-requester-{uuid4().hex}@example.test",
+            display_name="Synthetic C3 requester",
             status="active",
         )
-        db.add_all([organization, user])
+        verifier = User(
+            login_identifier=f"c3-verifier-{uuid4().hex}@example.test",
+            display_name="Synthetic C3 verifier",
+            status="active",
+        )
+        approver = User(
+            login_identifier=f"c3-approver-{uuid4().hex}@example.test",
+            display_name="Synthetic C3 approver",
+            status="active",
+        )
+        db.add_all([organization, requester, verifier, approver])
         db.flush()
 
         consignment = CargoConsignment(
@@ -53,7 +64,7 @@ def _seed_intents(*, count: int, initial_state: str = "prepared") -> list[tuple[
             destination="Synthetic destination",
             description="Synthetic concurrency fixture",
             status="delivered",
-            created_by=user.id,
+            created_by=requester.id,
         )
         db.add(consignment)
         db.flush()
@@ -63,7 +74,7 @@ def _seed_intents(*, count: int, initial_state: str = "prepared") -> list[tuple[
             dispatch_reference=f"C3-DISPATCH-{uuid4().hex[:12]}",
             idempotency_key=f"c3-dispatch-{uuid4().hex}",
             carrier_organization_id=organization.id,
-            offered_by=user.id,
+            offered_by=requester.id,
             status="delivered",
         )
         db.add(dispatch)
@@ -78,15 +89,32 @@ def _seed_intents(*, count: int, initial_state: str = "prepared") -> list[tuple[
                 object_key=f"cargo-delivery/{organization.id}/{dispatch.id}/{uuid4().hex}",
                 lifecycle_state="attached",
                 classification_status="ordinary",
+                retention_policy_version="synthetic-c3-policy",
+                retention_dpo_reviewed_by=verifier.id,
+                retention_dpo_reviewed_at=now,
+                retention_expires_at=now - timedelta(days=1),
             )
             db.add(evidence)
             db.flush()
+            db.add(CargoDeliveryEvidenceCopyInventory(
+                evidence_id=evidence.id,
+                copy_class="primary",
+                provider_reference="synthetic-primary",
+                region="synthetic-region",
+                object_key_reference=evidence.object_key,
+                lifecycle_status="present",
+                last_verified_at=now,
+            ))
             evidence_ids.append(str(evidence.id))
             deletion_request = CargoDeliveryEvidenceDeletionRequest(
                 evidence_id=evidence.id,
-                requested_by=user.id,
+                requested_by=requester.id,
                 reason="Synthetic C3 concurrency acceptance fixture",
                 status="requested",
+                verified_by=verifier.id,
+                verified_at=now,
+                dry_run_reference="synthetic-c3-dry-run",
+                copy_reconciliation_status="verified",
             )
             db.add(deletion_request)
             db.flush()
@@ -117,7 +145,8 @@ def _seed_intents(*, count: int, initial_state: str = "prepared") -> list[tuple[
         db.commit()
         _SEEDED_BATCHES.append({
             "organization_id": str(organization.id),
-            "user_id": str(user.id),
+            "user_ids": [str(requester.id), str(verifier.id), str(approver.id)],
+            "approver_id": str(approver.id),
             "consignment_id": str(consignment.id),
             "dispatch_id": str(dispatch.id),
             "evidence_ids": evidence_ids,
@@ -147,6 +176,11 @@ def cleanup_c3_synthetic_rows():
                     [UUID(value) for value in batch["request_ids"]]
                 )
             ))
+            db.execute(delete(CargoDeliveryEvidenceCopyInventory).where(
+                CargoDeliveryEvidenceCopyInventory.evidence_id.in_(
+                    [UUID(value) for value in batch["evidence_ids"]]
+                )
+            ))
             db.execute(delete(CargoDeliveryEvidence).where(
                 CargoDeliveryEvidence.id.in_(
                     [UUID(value) for value in batch["evidence_ids"]]
@@ -158,7 +192,9 @@ def cleanup_c3_synthetic_rows():
             db.execute(delete(CargoConsignment).where(
                 CargoConsignment.id == UUID(batch["consignment_id"])
             ))
-            db.execute(delete(User).where(User.id == UUID(batch["user_id"])))
+            db.execute(delete(User).where(User.id.in_(
+                [UUID(value) for value in batch["user_ids"]]
+            )))
             db.execute(delete(Organization).where(
                 Organization.id == UUID(batch["organization_id"])
             ))
@@ -377,3 +413,81 @@ def test_postgres_crash_boundaries_preserve_recoverable_intent_states():
         assert intent.state == "manual_review"
         assert intent.storage_outcome == "unknown"
         assert intent.last_error_code == "provider_timeout"
+
+ 
+@pytest.mark.parametrize(
+    ("reconciliation_outcome", "expected_storage_outcome"),
+    [("not_deleted", "not_deleted"), ("unknown", "unknown"), ("future_provider_state", "unknown")],
+)
+def test_postgres_endpoint_expired_lease_recovery_fails_closed(
+    monkeypatch, reconciliation_outcome, expected_storage_outcome,
+):
+    """Exercise the real approval/recovery endpoint over PostgreSQL, not helper-only state changes."""
+    from types import SimpleNamespace
+
+    from app.domains.cargo.evidence_lifecycle import CargoDeliveryEvidence
+
+    intent_id, request_id = _seed_intents(count=1, initial_state="executing")[0]
+    approver_id = UUID(_SEEDED_BATCHES[-1]["approver_id"])
+    target = SimpleNamespace(
+        provider="s3_compatible_unversioned",
+        endpoint_fingerprint="a" * 64,
+        bucket="synthetic-c3-bucket",
+        region="synthetic-region",
+    )
+    policy = SimpleNamespace(version="synthetic-c3-policy", legal_validation_reference="synthetic-legal")
+    decision = SimpleNamespace(allowed=True, policy_version="cargo-deletion-v1")
+    audit_events = []
+    calls = {"reconcile": 0, "delete": 0}
+
+    monkeypatch.setattr(routes.settings, "cargo_evidence_deletion_enabled", True)
+    monkeypatch.setattr(routes, "require_csrf", lambda *args, **kwargs: None)
+    monkeypatch.setattr(routes, "_allowed", lambda *args, **kwargs: True)
+    monkeypatch.setattr(routes, "_active_hold", lambda *args, **kwargs: None)
+    monkeypatch.setattr(routes, "deletion_governance_blockers", lambda *args, **kwargs: ())
+    monkeypatch.setattr(routes, "_active_policy", lambda *args, **kwargs: policy)
+    monkeypatch.setattr(routes, "build_deletion_facts", lambda *args, **kwargs: object())
+    monkeypatch.setattr(routes, "evaluate_deletion", lambda *args, **kwargs: decision)
+    monkeypatch.setattr(routes, "prepare_cargo_delivery_delete_target", lambda **kwargs: target)
+    monkeypatch.setattr(routes, "cargo_delete_target_matches_intent", lambda **kwargs: True)
+    monkeypatch.setattr(routes, "_audit", lambda *args, **kwargs: audit_events.append(kwargs))
+
+    def reconcile(**kwargs):
+        calls["reconcile"] += 1
+        return SimpleNamespace(
+            outcome=reconciliation_outcome,
+            request_id=None,
+            error_code="synthetic_reconciliation_error",
+        )
+
+    def execute(**kwargs):
+        calls["delete"] += 1
+        pytest.fail("Expired-lease recovery must reconcile and must never issue another DELETE.")
+
+    monkeypatch.setattr(routes, "reconcile_cargo_delivery_delete", reconcile)
+    monkeypatch.setattr(routes, "execute_cargo_delivery_delete", execute)
+
+    with SessionLocal() as db:
+        result = routes.approve_and_execute_evidence_deletion(
+            UUID(request_id),
+            routes.EvidenceDeletionApproval(confirmation="approve"),
+            SimpleNamespace(),
+            SimpleNamespace(user=SimpleNamespace(id=approver_id)),
+            db,
+        )
+
+    assert result["status"] == "manual_review"
+    assert result["storage_outcome"] == expected_storage_outcome
+    assert calls == {"reconcile": 1, "delete": 0}
+    assert any(event.get("action") == "deletion_recovery_required" for event in audit_events)
+
+    with SessionLocal() as db:
+        intent = db.get(CargoDeliveryEvidenceDeletionIntent, UUID(intent_id))
+        deletion_request = db.get(CargoDeliveryEvidenceDeletionRequest, UUID(request_id))
+        evidence = db.get(CargoDeliveryEvidence, deletion_request.evidence_id)
+        assert intent is not None and intent.state == "manual_review"
+        assert intent.storage_outcome == expected_storage_outcome
+        assert intent.lease_owner is None and intent.lease_expires_at is None
+        assert deletion_request.status == "requested"
+        assert evidence is not None and evidence.storage_deleted_at is None
+        assert evidence.lifecycle_state == "attached"
