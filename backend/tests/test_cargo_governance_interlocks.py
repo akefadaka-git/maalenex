@@ -276,3 +276,104 @@ def test_final_approval_reloads_facts_after_dry_run_and_never_deletes_on_new_rig
     assert "rights_request_open" in error.value.detail
     assert len(adapter_calls) == 1
     assert item.approved_by is None
+
+
+
+@pytest.mark.parametrize("blocked", [False, True])
+def test_final_deletion_audit_records_policy_and_decision_tuple(monkeypatch, blocked):
+    from datetime import timedelta
+
+    from fastapi import HTTPException
+
+    from app.routers import cargo_evidence_lifecycle as routes
+
+    requester, verifier, approver = uuid4(), uuid4(), uuid4()
+    evidence_id = uuid4()
+    now = datetime.now(UTC)
+    item = SimpleNamespace(
+        id=uuid4(), evidence_id=evidence_id, status="requested",
+        requested_by=requester, verified_by=verifier,
+        copy_reconciliation_status="verified", dry_run_reference="dry-run-audit",
+        verified_at=now, approved_by=None, approved_at=None, executed_by=None,
+        completed_at=None, failure_code=None,
+    )
+    evidence = SimpleNamespace(
+        id=evidence_id, retention_policy_version="retention-v7",
+        classification_status="ordinary", retention_dpo_reviewed_at=now,
+        retention_expires_at=now - timedelta(days=1), storage_deleted_at=None,
+        object_key="private/evidence/audit-object", carrier_organization_id=uuid4(),
+        dispatch_id=uuid4(), lifecycle_state="attached", deletion_failure_code=None,
+    )
+    primary = SimpleNamespace(
+        copy_class="primary", lifecycle_status="present", last_verified_at=now,
+        provider_reference="provider", region="region",
+        object_key_reference=evidence.object_key,
+    )
+    policy = SimpleNamespace(version="retention-v7", legal_validation_reference="LEGAL-7")
+    facts = SimpleNamespace(
+        deletion_enabled=True, evidence_exists=True, already_deleted=False,
+        retention_obligations_resolved=True, rights_requests_clear=not blocked,
+        legal_holds_clear=True, dpo_suspensions_clear=True,
+        classification_complete=True, sensitive_review_complete=True,
+        retention_policy_approved=True, retention_expired=True,
+        copy_inventory_complete=True, secondary_copies_clear=True,
+        primary_copy_available=True, request_executable=True,
+        requester_id=str(requester), verifier_id=str(verifier),
+        approver_id=str(approver),
+    )
+    commits = []
+    audit_events = []
+    storage_calls = []
+    db = SimpleNamespace(
+        scalar=lambda statement: next(iter((item, evidence))) if False else None,
+        scalars=lambda statement: SimpleNamespace(all=lambda: [primary]),
+        add=lambda value: None, flush=lambda: None,
+        commit=lambda: commits.append(True),
+    )
+    scalar_values = iter((item, evidence))
+    db.scalar = lambda statement: next(scalar_values)
+    context = SimpleNamespace(user=SimpleNamespace(id=approver))
+    monkeypatch.setattr(routes.settings, "cargo_evidence_deletion_enabled", True)
+    monkeypatch.setattr(routes, "_allowed", lambda *args, **kwargs: True)
+    monkeypatch.setattr(routes, "require_csrf", lambda *args, **kwargs: None)
+    monkeypatch.setattr(routes, "_active_hold", lambda *args, **kwargs: None)
+    monkeypatch.setattr(routes, "deletion_governance_blockers", lambda *args, **kwargs: ())
+    monkeypatch.setattr(routes, "_active_policy", lambda *args, **kwargs: policy)
+    monkeypatch.setattr(routes, "build_deletion_facts", lambda *args, **kwargs: facts)
+    monkeypatch.setattr(
+        routes, "_audit",
+        lambda *args, **kwargs: audit_events.append(kwargs),
+    )
+    monkeypatch.setattr(
+        routes, "delete_cargo_delivery_object",
+        lambda **kwargs: storage_calls.append(kwargs),
+    )
+
+    if blocked:
+        with pytest.raises(HTTPException) as error:
+            routes.approve_and_execute_evidence_deletion(
+                item.id, routes.EvidenceDeletionApproval(confirmation="approve"),
+                SimpleNamespace(), context, db,
+            )
+        assert error.value.status_code == 409
+        expected_action = "deletion_decision_denied"
+        expected_code = "rights_request_open"
+    else:
+        result = routes.approve_and_execute_evidence_deletion(
+            item.id, routes.EvidenceDeletionApproval(confirmation="approve"),
+            SimpleNamespace(), context, db,
+        )
+        assert result["status"] == "completed"
+        expected_action = "deletion_completed"
+        expected_code = "deletion_allowed"
+
+    event = audit_events[-1]
+    assert event["action"] == expected_action
+    assert event["metadata_extra"] == {
+        "policy_version": "cargo-deletion-v1",
+        "retention_policy_version": "retention-v7",
+        "decision_code": expected_code,
+        "reason_codes": ["rights_request_open"] if blocked else [],
+    }
+    assert len(commits) == 1
+    assert len(storage_calls) == (0 if blocked else 1)
