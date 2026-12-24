@@ -119,12 +119,12 @@ def test_postgres_only_one_of_two_independent_execution_claims_wins_ten_times():
     for intent_id, _request_id in intent_ids:
         barrier = Barrier(2)
 
-        def claim(owner: str) -> bool:
+        def claim(owner: str, *, _barrier=barrier, _intent_id=intent_id) -> bool:
             with SessionLocal() as db:
-                barrier.wait(timeout=15)
+                _barrier.wait(timeout=15)
                 result = routes._claim_cargo_deletion_execution(
                     db,
-                    intent_id=UUID(intent_id),
+                    intent_id=UUID(_intent_id),
                     lease_owner=owner,
                     now=datetime.now(UTC),
                 )
