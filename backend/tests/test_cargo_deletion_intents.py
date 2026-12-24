@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from botocore.exceptions import ClientError, ReadTimeoutError
 
 from app.domains.cargo.evidence_lifecycle import (
     CargoDeliveryEvidenceDeletionIntent,
@@ -20,15 +21,6 @@ class FakeDB:
     def scalar(self, statement):
         self.statements.append(str(statement))
         return self.values.pop(0)
-
-
-class FakeStorageError(Exception):
-    def __init__(self, code, status=None):
-        super().__init__(code)
-        self.response = {
-            "Error": {"Code": code},
-            "ResponseMetadata": {"HTTPStatusCode": status},
-        }
 
 
 class FakeS3:
@@ -109,7 +101,10 @@ def test_versioned_bucket_is_refused_before_delete(monkeypatch):
 
 
 def test_delete_transport_failure_is_unknown_and_never_retried(monkeypatch):
-    fake = FakeS3(delete=FakeStorageError("ReadTimeout"))
+    fake = FakeS3(delete=ReadTimeoutError(
+        endpoint_url="https://storage.invalid",
+        error="Read timed out",
+    ))
     target = _target(monkeypatch, fake)
     result = object_storage.execute_cargo_delivery_delete(
         target=target, operation_key="cargo-evidence-delete:v1:request-1",
@@ -126,7 +121,13 @@ def test_reconciliation_distinguishes_present_from_absent_unversioned_object(mon
     )
     assert result.outcome == "not_deleted"
 
-    absent = FakeS3(head=FakeStorageError("NoSuchKey", 404))
+    absent = FakeS3(head=ClientError(
+        {
+            "Error": {"Code": "NoSuchKey", "Message": "The object does not exist."},
+            "ResponseMetadata": {"HTTPStatusCode": 404},
+        },
+        "HeadObject",
+    ))
     target = _target(monkeypatch, absent)
     result = object_storage.reconcile_cargo_delivery_delete(
         target=target, operation_key="cargo-evidence-delete:v1:request-2",
