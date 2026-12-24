@@ -194,7 +194,6 @@ def test_dpo_suspension_release_rejects_review_without_release_recommendation(mo
 
 
 def test_final_approval_reloads_facts_after_dry_run_and_never_deletes_on_new_rights_request(monkeypatch):
-    from dataclasses import dataclass
     from fastapi import HTTPException
 
     from app.routers import cargo_evidence_lifecycle as routes
