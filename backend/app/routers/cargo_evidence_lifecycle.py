@@ -28,7 +28,7 @@ from app.domains.cargo.evidence_lifecycle import (
     CargoDeliveryEvidenceHold, CargoDeliveryEvidenceRetentionPolicy,
     CargoDeliveryEvidenceRightsRequest, CargoDeliveryEvidenceTombstone,
 )
-from app.domains.cargo.governance_interlocks import (
+from app.domains.cargo.deletion_decision import (\n    build_deletion_facts, evaluate_deletion,\n)\nfrom app.domains.cargo.governance_interlocks import (
     DPO_SUSPENSION_PREFIX, deletion_governance_blockers,
 )
 from app.domains.fleet.object_storage import (
