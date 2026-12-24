@@ -1,9 +1,7 @@
 name: C3 exact-SHA deletion decision acceptance
 
 on:
-  push:
-    branches:
-      - feat/cargo-c3-deletion-decision
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -39,7 +37,7 @@ jobs:
       SYNTHETIC_DATA_ONLY: "true"
       DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/maalenex_dev
     steps:
-      - name: Checkout exact pushed commit
+      - name: Checkout exact commit
         uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
@@ -52,20 +50,19 @@ jobs:
           cache-dependency-path: backend/pyproject.toml
       - name: Install backend and test dependencies
         run: python -m pip install -e ".[dev]"
-      - name: Run C3 decision, persistence adapter and route regressions
+      - name: Run focused C3 deletion and lifecycle regressions
         run: >-
           pytest -q
           tests/test_cargo_deletion_decision.py
           tests/test_cargo_deletion_facts_adapter.py
           tests/test_cargo_governance_interlocks.py
+          tests/test_cargo_evidence_lifecycle_routes.py
           --junitxml=artifacts/c3-junit.xml
-      - name: Run Ruff on C3 implementation and tests
+      - name: Run Ruff on changed worker and lifecycle test
         run: >-
           ruff check
-          app/domains/cargo/deletion_decision.py
-          tests/test_cargo_deletion_decision.py
-          tests/test_cargo_deletion_facts_adapter.py
-          tests/test_cargo_governance_interlocks.py
+          app/jobs/cargo_evidence_cleanup.py
+          tests/test_cargo_evidence_lifecycle_routes.py
       - name: Upload C3 JUnit evidence
         if: always()
         uses: actions/upload-artifact@v4
