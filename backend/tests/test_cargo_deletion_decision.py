@@ -129,3 +129,15 @@ def test_final_boundary_re_evaluation_denies_newly_changed_facts(
     final_decision = evaluate_deletion(current_facts)
     assert final_decision.allowed is False
     assert final_decision.decision_code == reason
+
+
+def test_unknown_boolean_fact_fails_closed(eligible_facts):
+    decision = evaluate_deletion(replace(eligible_facts, already_deleted=None))
+    assert decision.allowed is False
+    assert decision.decision_code == "decision_input_invalid"
+
+
+def test_blank_actor_identity_fails_closed(eligible_facts):
+    decision = evaluate_deletion(replace(eligible_facts, requester_id=""))
+    assert decision.allowed is False
+    assert decision.decision_code == "requester_approver_not_distinct"
