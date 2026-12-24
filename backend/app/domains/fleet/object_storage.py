@@ -277,12 +277,42 @@ def prepare_cargo_delivery_delete_target(
     )
 
 
+
+def cargo_delete_target_matches_intent(*, target: CargoDeleteTarget, intent: Any, object_key: str) -> bool:
+    """Prove a recovery target is identical to the durable original execution target."""
+    return (
+        target.provider == intent.provider
+        and target.endpoint_fingerprint == intent.endpoint_fingerprint
+        and target.bucket == intent.bucket
+        and target.region == intent.region
+        and sha256(object_key.encode("utf-8")).hexdigest() == intent.object_key_digest
+    )
+
+
+def _assert_cargo_delete_target_configuration(target: CargoDeleteTarget) -> None:
+    """Prevent a prepared target from silently following changed runtime configuration."""
+    endpoint = str(settings.object_storage_endpoint or "")
+    if (
+        not settings.object_storage_enabled
+        or settings.object_storage_provider != "s3_compatible"
+        or target.provider != "s3_compatible_unversioned"
+        or target.endpoint_fingerprint != sha256(endpoint.encode("utf-8")).hexdigest()
+        or target.bucket != str(settings.object_storage_bucket or "")
+        or target.region != str(settings.object_storage_region or "")
+    ):
+        raise StorageNotConfigured(
+            "Storage configuration no longer matches the immutable deletion target."
+        )
+
+
+
 def execute_cargo_delivery_delete(
     *, target: CargoDeleteTarget, operation_key: str,
 ) -> CargoDeleteOutcome:
     """Issue one delete request. A transport exception is UNKNOWN, not retryable failure."""
     if not operation_key or len(operation_key) > 160:
         raise InvalidStoredObject("A stable deletion operation key is required.")
+    _assert_cargo_delete_target_configuration(target)
     try:
         response = _client().delete_object(Bucket=target.bucket, Key=target.object_key)
     except (BotoCoreError, ClientError) as exc:
@@ -306,6 +336,7 @@ def reconcile_cargo_delivery_delete(
     """Reconcile by checking the exact key; absence on an unversioned bucket is final."""
     if not operation_key or len(operation_key) > 160:
         raise InvalidStoredObject("A stable deletion operation key is required.")
+    _assert_cargo_delete_target_configuration(target)
     try:
         _client().head_object(Bucket=target.bucket, Key=target.object_key)
         return CargoDeleteOutcome(outcome="not_deleted")

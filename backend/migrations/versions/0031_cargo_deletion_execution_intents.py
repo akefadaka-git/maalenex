@@ -84,6 +84,14 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    bind = op.get_bind()
+    pending_intents = bind.execute(
+        sa.text("SELECT COUNT(*) FROM cargo_delivery_evidence_deletion_intents")
+    ).scalar_one()
+    if pending_intents:
+        raise RuntimeError(
+            "Refusing to drop the C3 deletion execution ledger while intent records exist."
+        )
     op.drop_index(
         "ix_cargo_deletion_intent_created",
         table_name="cargo_delivery_evidence_deletion_intents",

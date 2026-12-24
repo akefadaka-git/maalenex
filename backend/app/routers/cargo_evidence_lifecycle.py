@@ -13,6 +13,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -37,7 +38,8 @@ from app.domains.cargo.governance_interlocks import (
 from app.domains.fleet.object_storage import (
     InvalidStoredObject, StorageNotConfigured, StorageOperationFailed,
     create_cargo_delivery_download_url, create_cargo_delivery_upload_intent,
-    execute_cargo_delivery_delete, prepare_cargo_delivery_delete_target,
+    cargo_delete_target_matches_intent, execute_cargo_delivery_delete,
+    prepare_cargo_delivery_delete_target,
     reconcile_cargo_delivery_delete, verify_cargo_delivery_object,
 )
 from app.domains.identity.authorization import has_permission
@@ -176,6 +178,17 @@ def _audit(db: Session, *, context: StaffContext, evidence: CargoDeliveryEvidenc
             **(metadata_extra or {}),
         },
     )
+
+
+
+def _commit_cargo_deletion_completion(db: Session) -> None:
+    """Rollback a failed finalization commit; durable T2 intent remains recoverable."""
+    try:
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        raise
+
 
 
 def _lock_evidence_then_child(db: Session, child_model, child_id: UUID):
@@ -1033,6 +1046,25 @@ def approve_and_execute_evidence_deletion(
         "confirmed_not_deleted", "confirmed_deleted",
     }:
         raise HTTPException(status_code=409, detail="Unknown deletion intent state; manual review is required.")
+    if not cargo_delete_target_matches_intent(
+        target=target, intent=intent, object_key=evidence.object_key,
+    ):
+        intent.state = "manual_review"
+        intent.storage_outcome = "unknown"
+        intent.last_error_code = "storage_target_mismatch"
+        intent.lease_owner = None
+        intent.lease_expires_at = None
+        _audit(
+            db, context=context, evidence=evidence,
+            action="deletion_recovery_required", outcome="blocked",
+            reason="storage_target_mismatch",
+        )
+        db.commit()
+        return {
+            "deletion_request_id": str(item.id),
+            "status": "manual_review",
+            "storage_outcome": "unknown",
+        }
     if intent.state == "executing":
         if intent.lease_expires_at is not None and intent.lease_expires_at > now:
             return {"deletion_request_id": str(item.id), "status": "executing"}
@@ -1236,5 +1268,5 @@ def approve_and_execute_evidence_deletion(
             "reason_codes": list(decision.reason_codes),
         },
     )
-    db.commit()
+    _commit_cargo_deletion_completion(db)
     return {"deletion_request_id": str(item.id), "status": "completed", "evidence_metadata_preserved": True}
