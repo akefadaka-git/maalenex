@@ -414,7 +414,7 @@ def test_postgres_crash_boundaries_preserve_recoverable_intent_states():
         assert intent.storage_outcome == "unknown"
         assert intent.last_error_code == "provider_timeout"
 
- 
+
 @pytest.mark.parametrize(
     ("reconciliation_outcome", "expected_storage_outcome"),
     [("not_deleted", "not_deleted"), ("unknown", "unknown"), ("future_provider_state", "unknown")],
@@ -424,8 +424,6 @@ def test_postgres_endpoint_expired_lease_recovery_fails_closed(
 ):
     """Exercise the real approval/recovery endpoint over PostgreSQL, not helper-only state changes."""
     from types import SimpleNamespace
-
-    from app.domains.cargo.evidence_lifecycle import CargoDeliveryEvidence
 
     intent_id, request_id = _seed_intents(count=1, initial_state="executing")[0]
     approver_id = UUID(_SEEDED_BATCHES[-1]["approver_id"])
@@ -488,6 +486,77 @@ def test_postgres_endpoint_expired_lease_recovery_fails_closed(
         assert intent is not None and intent.state == "manual_review"
         assert intent.storage_outcome == expected_storage_outcome
         assert intent.lease_owner is None and intent.lease_expires_at is None
+        assert deletion_request.status == "requested"
+        assert evidence is not None and evidence.storage_deleted_at is None
+        assert evidence.lifecycle_state == "attached"
+
+
+def test_postgres_endpoint_unrecognized_provider_outcome_is_manual_review(monkeypatch):
+    """An unknown adapter outcome must never be finalized as a successful deletion."""
+    from types import SimpleNamespace
+
+    intent_id, request_id = _seed_intents(count=1)[0]
+    approver_id = UUID(_SEEDED_BATCHES[-1]["approver_id"])
+    target = SimpleNamespace(
+        provider="s3_compatible_unversioned",
+        endpoint_fingerprint="a" * 64,
+        bucket="synthetic-c3-bucket",
+        region="synthetic-region",
+    )
+    policy = SimpleNamespace(version="synthetic-c3-policy", legal_validation_reference="synthetic-legal")
+    decision = SimpleNamespace(allowed=True, policy_version="cargo-deletion-v1")
+    audit_events = []
+    calls = {"execute": 0, "reconcile": 0}
+
+    monkeypatch.setattr(routes.settings, "cargo_evidence_deletion_enabled", True)
+    monkeypatch.setattr(routes, "require_csrf", lambda *args, **kwargs: None)
+    monkeypatch.setattr(routes, "_allowed", lambda *args, **kwargs: True)
+    monkeypatch.setattr(routes, "_active_hold", lambda *args, **kwargs: None)
+    monkeypatch.setattr(routes, "deletion_governance_blockers", lambda *args, **kwargs: ())
+    monkeypatch.setattr(routes, "_active_policy", lambda *args, **kwargs: policy)
+    monkeypatch.setattr(routes, "build_deletion_facts", lambda *args, **kwargs: object())
+    monkeypatch.setattr(routes, "evaluate_deletion", lambda *args, **kwargs: decision)
+    monkeypatch.setattr(routes, "prepare_cargo_delivery_delete_target", lambda **kwargs: target)
+    monkeypatch.setattr(routes, "cargo_delete_target_matches_intent", lambda **kwargs: True)
+    monkeypatch.setattr(routes, "_audit", lambda *args, **kwargs: audit_events.append(kwargs))
+
+    def execute(**kwargs):
+        calls["execute"] += 1
+        return SimpleNamespace(
+            outcome="future_provider_state",
+            request_id=None,
+            version_id=None,
+            error_code="unrecognized_provider_outcome",
+        )
+
+    def reconcile(**kwargs):
+        calls["reconcile"] += 1
+        pytest.fail("An unrecognized provider result is not proof that reconciliation is safe to retry.")
+
+    monkeypatch.setattr(routes, "execute_cargo_delivery_delete", execute)
+    monkeypatch.setattr(routes, "reconcile_cargo_delivery_delete", reconcile)
+
+    with SessionLocal() as db:
+        result = routes.approve_and_execute_evidence_deletion(
+            UUID(request_id),
+            routes.EvidenceDeletionApproval(confirmation="approve"),
+            SimpleNamespace(),
+            SimpleNamespace(user=SimpleNamespace(id=approver_id)),
+            db,
+        )
+
+    assert result["status"] == "manual_review"
+    assert result["storage_outcome"] == "unknown"
+    assert calls == {"execute": 1, "reconcile": 0}
+    assert any(event.get("action") == "deletion_recovery_required" for event in audit_events)
+
+    with SessionLocal() as db:
+        intent = db.get(CargoDeliveryEvidenceDeletionIntent, UUID(intent_id))
+        deletion_request = db.get(CargoDeliveryEvidenceDeletionRequest, UUID(request_id))
+        evidence = db.get(CargoDeliveryEvidence, deletion_request.evidence_id)
+        assert intent is not None and intent.state == "manual_review"
+        assert intent.storage_outcome == "unknown"
+        assert intent.last_error_code == "unrecognized_provider_outcome"
         assert deletion_request.status == "requested"
         assert evidence is not None and evidence.storage_deleted_at is None
         assert evidence.lifecycle_state == "attached"
