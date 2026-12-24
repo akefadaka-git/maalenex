@@ -3,8 +3,8 @@
 Revision ID: 0031_cargo_deletion_execution_intents
 Revises: 0030_ledger_integrity
 """
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 
 revision = "0031_cargo_deletion_execution_intents"
 down_revision = "0030_ledger_integrity"

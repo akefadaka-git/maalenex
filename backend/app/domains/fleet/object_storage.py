@@ -7,6 +7,8 @@ from hashlib import sha256
 from typing import Any
 from urllib.parse import urlparse
 
+from botocore.exceptions import BotoCoreError, ClientError
+
 from app.core.config import settings
 
 ALLOWED_CONTENT_TYPES = {
@@ -283,7 +285,7 @@ def execute_cargo_delivery_delete(
         raise InvalidStoredObject("A stable deletion operation key is required.")
     try:
         response = _client().delete_object(Bucket=target.bucket, Key=target.object_key)
-    except Exception as exc:
+    except (BotoCoreError, ClientError) as exc:
         error = getattr(exc, "response", {}).get("Error", {}).get("Code")
         return CargoDeleteOutcome(
             outcome="unknown",
@@ -306,7 +308,7 @@ def reconcile_cargo_delivery_delete(
     try:
         _client().head_object(Bucket=target.bucket, Key=target.object_key)
         return CargoDeleteOutcome(outcome="not_deleted")
-    except Exception as exc:
+    except (BotoCoreError, ClientError) as exc:
         error = getattr(exc, "response", {}).get("Error", {}).get("Code")
         status = getattr(exc, "response", {}).get("ResponseMetadata", {}).get("HTTPStatusCode")
         if error in {"404", "NoSuchKey", "NotFound"} or status == 404:

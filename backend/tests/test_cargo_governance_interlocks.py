@@ -290,8 +290,8 @@ def test_final_deletion_audit_records_policy_and_decision_tuple(monkeypatch, blo
 
     from fastapi import HTTPException
 
-    from app.routers import cargo_evidence_lifecycle as routes
     from app.domains.cargo.evidence_lifecycle import CargoDeliveryEvidenceDeletionIntent
+    from app.routers import cargo_evidence_lifecycle as routes
 
     requester, verifier, approver = uuid4(), uuid4(), uuid4()
     evidence_id = uuid4()
