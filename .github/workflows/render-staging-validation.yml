@@ -10,7 +10,7 @@ on:
       - "docs/deployment/render-synthetic-staging.md"
       - ".github/workflows/render-staging-validation.yml"
   push:
-    branches: [feat/maalenex-render-staging]
+    branches: [feat/maalenex-render-staging, feat/c3-concurrency-idempotency]
     paths:
       - "backend/**"
       - "render.yaml"
