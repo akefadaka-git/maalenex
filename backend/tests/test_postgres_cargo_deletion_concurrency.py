@@ -213,3 +213,113 @@ def test_ambiguous_present_object_is_manual_review_not_a_retryable_delete():
     assert intent.lease_owner is None
     assert intent.lease_expires_at is None
     assert intent.last_error_code == "storage_object_present_after_ambiguous_delete"
+
+
+
+def test_postgres_crash_boundaries_preserve_recoverable_intent_states():
+    from types import SimpleNamespace
+
+    prepared_id, _ = _seed_intents(count=1)[0]
+    before_provider_id, _ = _seed_intents(count=1)[0]
+    provider_success_id, _ = _seed_intents(count=1)[0]
+    ambiguous_id, _ = _seed_intents(count=1)[0]
+
+    # T1 is durable before any execution claim. A crash here leaves a prepared intent.
+    with SessionLocal() as db:
+        prepared = db.get(CargoDeliveryEvidenceDeletionIntent, UUID(prepared_id))
+        assert prepared is not None
+        assert prepared.state == "prepared"
+        assert prepared.attempt_count == 0
+        assert prepared.lease_owner is None
+
+    # T2 is committed before the provider call. A crash before sending the
+    # request leaves an executing lease; a present object must fail closed.
+    with SessionLocal() as db:
+        assert routes._claim_cargo_deletion_execution(
+            db,
+            intent_id=UUID(before_provider_id),
+            lease_owner="crashed-before-provider",
+            now=datetime.now(UTC),
+        )
+        db.commit()
+    with SessionLocal() as db:
+        intent = db.get(CargoDeliveryEvidenceDeletionIntent, UUID(before_provider_id))
+        assert intent is not None
+        assert intent.state == "executing"
+        assert intent.attempt_count == 1
+        assert routes._resolve_ambiguous_cargo_deletion(
+            intent,
+            SimpleNamespace(outcome="not_deleted", request_id=None, error_code=None),
+            now=datetime.now(UTC),
+        ) is False
+        db.commit()
+    with SessionLocal() as db:
+        intent = db.get(CargoDeliveryEvidenceDeletionIntent, UUID(before_provider_id))
+        assert intent is not None
+        assert intent.state == "manual_review"
+
+    # Provider deletion may succeed while the process dies before persisting
+    # its response. Reconciliation can confirm absence and resume finalization.
+    with SessionLocal() as db:
+        assert routes._claim_cargo_deletion_execution(
+            db,
+            intent_id=UUID(provider_success_id),
+            lease_owner="crashed-after-provider-success",
+            now=datetime.now(UTC),
+        )
+        db.commit()
+    with SessionLocal() as db:
+        intent = db.get(CargoDeliveryEvidenceDeletionIntent, UUID(provider_success_id))
+        assert intent is not None
+        assert intent.state == "executing"
+        assert routes._resolve_ambiguous_cargo_deletion(
+            intent,
+            SimpleNamespace(outcome="deleted", request_id="synthetic-confirmed-delete", error_code=None),
+            now=datetime.now(UTC),
+        ) is True
+        db.commit()
+
+    # Simulate a failed finalization transaction: rollback must preserve the
+    # confirmed-deleted checkpoint so a later transaction can finish safely.
+    with SessionLocal() as db:
+        intent = db.get(CargoDeliveryEvidenceDeletionIntent, UUID(provider_success_id))
+        assert intent is not None
+        assert intent.state == "confirmed_deleted"
+        intent.state = "completed"
+        db.flush()
+        db.rollback()
+    with SessionLocal() as db:
+        intent = db.get(CargoDeliveryEvidenceDeletionIntent, UUID(provider_success_id))
+        assert intent is not None
+        assert intent.state == "confirmed_deleted"
+        intent.state = "completed"
+        db.commit()
+    with SessionLocal() as db:
+        intent = db.get(CargoDeliveryEvidenceDeletionIntent, UUID(provider_success_id))
+        assert intent is not None
+        assert intent.state == "completed"
+
+    # Unknown provider/reconciliation outcome is never converted into a retry.
+    with SessionLocal() as db:
+        assert routes._claim_cargo_deletion_execution(
+            db,
+            intent_id=UUID(ambiguous_id),
+            lease_owner="crashed-with-ambiguous-outcome",
+            now=datetime.now(UTC),
+        )
+        db.commit()
+    with SessionLocal() as db:
+        intent = db.get(CargoDeliveryEvidenceDeletionIntent, UUID(ambiguous_id))
+        assert intent is not None
+        assert routes._resolve_ambiguous_cargo_deletion(
+            intent,
+            SimpleNamespace(outcome="unknown", request_id=None, error_code="provider_timeout"),
+            now=datetime.now(UTC),
+        ) is False
+        db.commit()
+    with SessionLocal() as db:
+        intent = db.get(CargoDeliveryEvidenceDeletionIntent, UUID(ambiguous_id))
+        assert intent is not None
+        assert intent.state == "manual_review"
+        assert intent.storage_outcome == "unknown"
+        assert intent.last_error_code == "provider_timeout"
