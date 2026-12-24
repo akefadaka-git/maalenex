@@ -2,11 +2,11 @@ from datetime import datetime, timedelta
 from types import SimpleNamespace
 from uuid import uuid4
 
-from sqlalchemy import Column, Table, Uuid, create_engine
+from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.db.base import Base
-
+from app.domains.identity import models as identity_models  # noqa: F401
 from app.domains.cargo.evidence_lifecycle import (
     CargoDeliveryEvidenceClassification,
     CargoDeliveryEvidenceCopyInventory,
@@ -16,16 +16,6 @@ from app.domains.cargo.evidence_lifecycle import (
     CargoDeliveryEvidenceRightsRequest,
 )
 from app.domains.cargo.deletion_decision import build_deletion_facts, evaluate_deletion
-
-
-# The lifecycle models own cargo_delivery_evidence. Only stub the unrelated
-# staff table needed to resolve foreign keys in this isolated SQLite schema.
-if "staff_users" not in Base.metadata.tables:
-    Table(
-        "staff_users",
-        Base.metadata,
-        Column("id", Uuid(as_uuid=True), primary_key=True),
-    )
 
 
 def _database_snapshot(*, mandatory_deadline, selected_deadline):
