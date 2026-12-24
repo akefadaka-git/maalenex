@@ -9,6 +9,11 @@ on:
       - feat/passenger-ux-resilience
       - ci/main-branch-verification
       - feat/maalenex-render-staging
+      - feat/c3-concurrency-idempotency
+    paths:
+      - backend/**
+      - frontend/**
+      - .github/workflows/a3-verify.yml
   pull_request:
     branches:
       - main
