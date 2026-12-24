@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import uuid
+from dataclasses import dataclass
+from hashlib import sha256
 from typing import Any
 from urllib.parse import urlparse
 
@@ -219,3 +221,97 @@ def verify_cargo_delivery_object(
         raise StorageOperationFailed("Private evidence storage verification failed; retry is safe.") from exc
 
     return {"content_type": content_type, "content_length": length}
+
+
+@dataclass(frozen=True, slots=True)
+class CargoDeleteTarget:
+    """Validated immutable storage target snapshot; never contains credentials."""
+
+    object_key: str
+    bucket: str
+    region: str
+    provider: str
+    endpoint_fingerprint: str
+    versioning_status: str
+
+
+@dataclass(frozen=True, slots=True)
+class CargoDeleteOutcome:
+    """Provider result. UNKNOWN must be reconciled, never blindly retried."""
+
+    outcome: str
+    request_id: str | None = None
+    version_id: str | None = None
+    error_code: str | None = None
+
+
+def prepare_cargo_delivery_delete_target(
+    *, object_key: str, carrier_organization_id: str, dispatch_id: str,
+) -> CargoDeleteTarget:
+    """Validate exact dispatch scope and refuse buckets with versioned delete semantics."""
+    expected_prefix = f"cargo-delivery/{carrier_organization_id}/{dispatch_id}/"
+    if not object_key.startswith(expected_prefix) or ".." in object_key or object_key.endswith("/"):
+        raise InvalidStoredObject("Evidence object key is not scoped to this carrier dispatch.")
+    client = _client()
+    try:
+        versioning = client.get_bucket_versioning(Bucket=settings.object_storage_bucket)
+    except Exception as exc:
+        raise StorageOperationFailed(
+            "Bucket versioning state cannot be established; deletion was not attempted.",
+        ) from exc
+    status = str(versioning.get("Status") or "Disabled")
+    if status in {"Enabled", "Suspended"}:
+        raise StorageNotConfigured(
+            "C3 deletion is disabled for versioned buckets until exact-version deletion is configured.",
+        )
+    endpoint = str(settings.object_storage_endpoint or "")
+    return CargoDeleteTarget(
+        object_key=object_key,
+        bucket=str(settings.object_storage_bucket),
+        region=str(settings.object_storage_region or ""),
+        provider="s3_compatible_unversioned",
+        endpoint_fingerprint=sha256(endpoint.encode("utf-8")).hexdigest(),
+        versioning_status=status,
+    )
+
+
+def execute_cargo_delivery_delete(
+    *, target: CargoDeleteTarget, operation_key: str,
+) -> CargoDeleteOutcome:
+    """Issue one delete request. A transport exception is UNKNOWN, not retryable failure."""
+    if not operation_key or len(operation_key) > 160:
+        raise InvalidStoredObject("A stable deletion operation key is required.")
+    try:
+        response = _client().delete_object(Bucket=target.bucket, Key=target.object_key)
+    except Exception as exc:
+        error = getattr(exc, "response", {}).get("Error", {}).get("Code")
+        return CargoDeleteOutcome(
+            outcome="unknown",
+            error_code=str(error or "storage_response_unknown")[:80],
+        )
+    metadata = response.get("ResponseMetadata", {}) if isinstance(response, dict) else {}
+    return CargoDeleteOutcome(
+        outcome="deleted",
+        request_id=str(metadata.get("RequestId")) if metadata.get("RequestId") else None,
+        version_id=str(response.get("VersionId")) if response.get("VersionId") else None,
+    )
+
+
+def reconcile_cargo_delivery_delete(
+    *, target: CargoDeleteTarget, operation_key: str,
+) -> CargoDeleteOutcome:
+    """Reconcile by checking the exact key; absence on an unversioned bucket is final."""
+    if not operation_key or len(operation_key) > 160:
+        raise InvalidStoredObject("A stable deletion operation key is required.")
+    try:
+        _client().head_object(Bucket=target.bucket, Key=target.object_key)
+        return CargoDeleteOutcome(outcome="not_deleted")
+    except Exception as exc:
+        error = getattr(exc, "response", {}).get("Error", {}).get("Code")
+        status = getattr(exc, "response", {}).get("ResponseMetadata", {}).get("HTTPStatusCode")
+        if error in {"404", "NoSuchKey", "NotFound"} or status == 404:
+            return CargoDeleteOutcome(outcome="deleted")
+        return CargoDeleteOutcome(
+            outcome="unknown",
+            error_code=str(error or "storage_reconciliation_unknown")[:80],
+        )
