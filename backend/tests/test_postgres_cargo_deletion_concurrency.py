@@ -3,7 +3,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from threading import Barrier
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import select
@@ -124,7 +124,7 @@ def test_postgres_only_one_of_two_independent_execution_claims_wins_ten_times():
                 barrier.wait(timeout=15)
                 result = routes._claim_cargo_deletion_execution(
                     db,
-                    intent_id=__import__("uuid").UUID(intent_id),
+                    intent_id=UUID(intent_id),
                     lease_owner=owner,
                     now=datetime.now(UTC),
                 )
