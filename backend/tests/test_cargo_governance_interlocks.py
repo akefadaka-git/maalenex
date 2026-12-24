@@ -191,3 +191,88 @@ def test_dpo_suspension_release_rejects_review_without_release_recommendation(mo
         )
     assert error.value.status_code == 409
     assert "recommend release" in error.value.detail
+
+
+def test_final_approval_reloads_facts_after_dry_run_and_never_deletes_on_new_rights_request(monkeypatch):
+    from dataclasses import dataclass
+    from fastapi import HTTPException
+
+    from app.routers import cargo_evidence_lifecycle as routes
+
+    requester, verifier, approver = uuid4(), uuid4(), uuid4()
+    evidence_id = uuid4()
+    item = SimpleNamespace(
+        id=uuid4(), evidence_id=evidence_id, status="requested",
+        requested_by=requester, verified_by=verifier,
+        copy_reconciliation_status="verified", dry_run_reference="dry-run-approved",
+        verified_at=datetime.now(UTC), approved_by=None, approved_at=None,
+        executed_by=None,
+    )
+    evidence = SimpleNamespace(
+        id=evidence_id, retention_policy_version="policy-v1",
+        classification_status="ordinary",
+        retention_dpo_reviewed_at=datetime.now(UTC),
+        retention_expires_at=datetime(2020, 1, 1, tzinfo=UTC),
+        storage_deleted_at=None, object_key="private/evidence/object",
+        carrier_organization_id=uuid4(), dispatch_id=uuid4(),
+        lifecycle_state="attached", deletion_failure_code=None,
+    )
+    primary = SimpleNamespace(
+        copy_class="primary", lifecycle_status="present",
+        last_verified_at=datetime.now(UTC), provider_reference="private-store",
+        region="eu", object_key_reference=evidence.object_key,
+    )
+    db = SimpleNamespace(
+        scalar=iter([item, evidence]).__next__,
+        scalars=lambda statement: SimpleNamespace(all=lambda: [primary]),
+        add=lambda value: None, flush=lambda: None, commit=lambda: None,
+    )
+    context = SimpleNamespace(user=SimpleNamespace(id=approver))
+
+    # The earlier dry-run snapshot was eligible. A rights request is opened
+    # after that snapshot and is visible only to the final fresh adapter read.
+    dry_run_snapshot = SimpleNamespace(
+        deletion_enabled=True, evidence_exists=True, already_deleted=False,
+        retention_obligations_resolved=True, rights_requests_clear=True,
+        legal_holds_clear=True, dpo_suspensions_clear=True,
+        classification_complete=True, sensitive_review_complete=True,
+        retention_policy_approved=True, retention_expired=True,
+        copy_inventory_complete=True, secondary_copies_clear=True,
+        primary_copy_available=True, request_executable=True,
+        requester_id=str(requester), verifier_id=str(verifier), approver_id=str(approver),
+    )
+    assert routes.evaluate_deletion(dry_run_snapshot).allowed is True
+
+    current_snapshot = SimpleNamespace(**{
+        **vars(dry_run_snapshot),
+        "rights_requests_clear": False,
+    })
+    adapter_calls = []
+    def fresh_snapshot(*args, **kwargs):
+        adapter_calls.append(kwargs)
+        return current_snapshot
+
+    monkeypatch.setattr(routes.settings, "cargo_evidence_deletion_enabled", True)
+    monkeypatch.setattr(routes, "_allowed", lambda *args, **kwargs: True)
+    monkeypatch.setattr(routes, "require_csrf", lambda *args, **kwargs: None)
+    monkeypatch.setattr(routes, "_active_hold", lambda *args, **kwargs: None)
+    monkeypatch.setattr(routes, "deletion_governance_blockers", lambda *args, **kwargs: ())
+    monkeypatch.setattr(routes, "_active_policy", lambda *args, **kwargs: SimpleNamespace(
+        version="policy-v1", legal_validation_reference="legal-review",
+    ))
+    monkeypatch.setattr(routes, "build_deletion_facts", fresh_snapshot)
+    monkeypatch.setattr(
+        routes, "delete_cargo_delivery_object",
+        lambda **kwargs: pytest.fail("storage deletion must not run after a new rights request"),
+    )
+
+    with pytest.raises(HTTPException) as error:
+        routes.approve_and_execute_evidence_deletion(
+            item.id, routes.EvidenceDeletionApproval(confirmation="approve"),
+            SimpleNamespace(), context, db,
+        )
+
+    assert error.value.status_code == 409
+    assert "rights_request_open" in error.value.detail
+    assert len(adapter_calls) == 1
+    assert item.approved_by is None
