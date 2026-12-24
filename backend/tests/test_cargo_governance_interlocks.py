@@ -85,7 +85,7 @@ def test_dpo_suspension_release_requires_three_distinct_people(monkeypatch):
     review_event = SimpleNamespace(metadata_redacted={
         "hold_id": str(suspension.id), "review_outcome": "release_recommended",
     })
-    scalar_values = iter([suspension, evidence, suspension])
+    scalar_values = iter([suspension, evidence, suspension, None])
     db = SimpleNamespace(
         scalar=lambda statement: next(scalar_values),
         scalars=lambda statement: SimpleNamespace(all=lambda: [review_event]),

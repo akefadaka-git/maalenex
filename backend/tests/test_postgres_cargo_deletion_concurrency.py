@@ -796,6 +796,7 @@ def test_postgres_concurrent_dpo_suspension_cannot_cross_delete_boundary(monkeyp
     def create_suspension():
         with SessionLocal() as db:
             start.wait(timeout=15)
+            assert delete_entered.wait(timeout=15), "approval did not reach synthetic storage boundary"
             mutation_started.set()
             try:
                 return routes.create_evidence_dpo_suspension(

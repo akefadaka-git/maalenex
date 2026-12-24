@@ -51,7 +51,7 @@ def test_releasing_one_hold_keeps_evidence_held_while_another_is_active():
     routes._restore_evidence_lifecycle_after_hold_release(db, evidence)
 
     assert evidence.lifecycle_state == "held"
-    assert db.flushes == 1
+    assert db.flushes == 0
 
 
 @pytest.mark.parametrize(
@@ -116,7 +116,7 @@ def test_ordinary_hold_release_requires_three_distinct_people(monkeypatch, relea
         id=hold.evidence_id, lifecycle_state="held",
         carrier_organization_id=uuid4(), dispatch_id=uuid4(),
     )
-    db = FakeDB([hold, evidence])
+    db = FakeDB([hold, evidence, hold])
     monkeypatch.setattr(routes, "_allowed", lambda *args, **kwargs: True)
     monkeypatch.setattr(routes, "require_csrf", lambda *args, **kwargs: None)
 
