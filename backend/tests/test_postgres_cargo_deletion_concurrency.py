@@ -1,0 +1,211 @@
+"""Real PostgreSQL concurrency acceptance for C3 deletion execution and recovery."""
+import os
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+from threading import Barrier
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import select
+
+from app.db.session import SessionLocal
+from app.domains.cargo.dispatch import CargoDispatch
+from app.domains.cargo.evidence_lifecycle import (
+    CargoDeliveryEvidence,
+    CargoDeliveryEvidenceDeletionIntent,
+    CargoDeliveryEvidenceDeletionRequest,
+)
+from app.domains.cargo.models import CargoConsignment
+from app.domains.identity.models import User
+from app.domains.organizations.models import Organization
+from app.routers import cargo_evidence_lifecycle as routes
+
+pytestmark = pytest.mark.skipif(
+    os.environ.get("RUN_POSTGRES_INTEGRATION") != "1",
+    reason="Requires the isolated PostgreSQL CI service.",
+)
+
+
+def _seed_intents(*, count: int, initial_state: str = "prepared") -> list[str]:
+    now = datetime.now(UTC)
+    with SessionLocal() as db:
+        organization = Organization(
+            display_name="Synthetic C3 concurrency operator",
+            status="approved",
+        )
+        user = User(
+            login_identifier=f"c3-{uuid4().hex}@example.test",
+            display_name="Synthetic C3 concurrency actor",
+            status="active",
+        )
+        db.add_all([organization, user])
+        db.flush()
+
+        consignment = CargoConsignment(
+            organization_id=organization.id,
+            consignment_reference=f"C3-{uuid4().hex[:16]}",
+            idempotency_key=f"c3-consignment-{uuid4().hex}",
+            sender_name="Synthetic sender",
+            recipient_name="Synthetic recipient",
+            destination="Synthetic destination",
+            description="Synthetic concurrency fixture",
+            status="delivered",
+            created_by=user.id,
+        )
+        db.add(consignment)
+        db.flush()
+
+        dispatch = CargoDispatch(
+            consignment_id=consignment.id,
+            dispatch_reference=f"C3-DISPATCH-{uuid4().hex[:12]}",
+            idempotency_key=f"c3-dispatch-{uuid4().hex}",
+            carrier_organization_id=organization.id,
+            offered_by=user.id,
+            status="delivered",
+        )
+        db.add(dispatch)
+        db.flush()
+
+        intent_ids = []
+        for _ in range(count):
+            evidence = CargoDeliveryEvidence(
+                carrier_organization_id=organization.id,
+                dispatch_id=dispatch.id,
+                object_key=f"cargo-delivery/{organization.id}/{dispatch.id}/{uuid4().hex}",
+                lifecycle_state="attached",
+                classification_status="ordinary",
+            )
+            db.add(evidence)
+            db.flush()
+            deletion_request = CargoDeliveryEvidenceDeletionRequest(
+                evidence_id=evidence.id,
+                requested_by=user.id,
+                reason="Synthetic C3 concurrency acceptance fixture",
+                status="requested",
+            )
+            db.add(deletion_request)
+            db.flush()
+            intent = CargoDeliveryEvidenceDeletionIntent(
+                deletion_request_id=deletion_request.id,
+                operation_key=f"cargo-evidence-delete:v1:{deletion_request.id}",
+                state=initial_state,
+                provider="s3_compatible_unversioned",
+                endpoint_fingerprint="a" * 64,
+                bucket="synthetic-c3-bucket",
+                region="synthetic-region",
+                object_key_digest="b" * 64,
+                decision_version="cargo-deletion-v1",
+                decision_fingerprint="c" * 64,
+                attempt_count=0,
+                lease_owner=None,
+                lease_expires_at=None,
+                storage_outcome="unknown",
+                prepared_at=now,
+            )
+            if initial_state == "executing":
+                intent.lease_owner = "synthetic-expired-worker"
+                intent.lease_expires_at = now - timedelta(minutes=1)
+                intent.attempt_count = 1
+            db.add(intent)
+            db.flush()
+            intent_ids.append(str(intent.id))
+        db.commit()
+        return intent_ids
+
+
+def test_postgres_only_one_of_two_independent_execution_claims_wins_ten_times():
+    intent_ids = _seed_intents(count=10)
+
+    for intent_id in intent_ids:
+        barrier = Barrier(2)
+
+        def claim(owner: str) -> bool:
+            with SessionLocal() as db:
+                barrier.wait(timeout=15)
+                result = routes._claim_cargo_deletion_execution(
+                    db,
+                    intent_id=__import__("uuid").UUID(intent_id),
+                    lease_owner=owner,
+                    now=datetime.now(UTC),
+                )
+                db.commit()
+                return result
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(claim, ("worker-a", "worker-b")))
+
+        assert results.count(True) == 1, results
+        assert results.count(False) == 1, results
+
+        with SessionLocal() as db:
+            intent = db.get(CargoDeliveryEvidenceDeletionIntent, intent_id)
+            assert intent is not None
+            assert intent.state == "executing"
+            assert intent.attempt_count == 1
+            assert intent.lease_owner in {"worker-a", "worker-b"}
+            assert intent.lease_expires_at is not None
+
+
+def test_postgres_concurrent_expired_lease_recovery_serializes_on_evidence_parent():
+    intent_id = _seed_intents(count=1, initial_state="executing")[0]
+    barrier = Barrier(2)
+
+    def recover() -> str:
+        with SessionLocal() as db:
+            barrier.wait(timeout=15)
+            evidence, intent = routes._lock_evidence_then_child(
+                db,
+                CargoDeliveryEvidenceDeletionIntent,
+                __import__("uuid").UUID(intent_id),
+            )
+            assert evidence is not None
+            assert intent is not None
+            observed = intent.state
+            if observed == "executing":
+                intent.state = "manual_review"
+                intent.storage_outcome = "unknown"
+                intent.last_error_code = "synthetic_recovery_claim"
+                intent.lease_owner = None
+                intent.lease_expires_at = None
+            db.commit()
+            return observed
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        observed_states = list(pool.map(lambda _index: recover(), (1, 2)))
+
+    assert observed_states.count("executing") == 1, observed_states
+    assert observed_states.count("manual_review") == 1, observed_states
+
+    with SessionLocal() as db:
+        intent = db.get(CargoDeliveryEvidenceDeletionIntent, intent_id)
+        assert intent is not None
+        assert intent.state == "manual_review"
+        assert intent.lease_owner is None
+        assert intent.lease_expires_at is None
+
+
+def test_ambiguous_present_object_is_manual_review_not_a_retryable_delete():
+    from types import SimpleNamespace
+
+    intent = SimpleNamespace(
+        state="executing",
+        storage_outcome="unknown",
+        lease_owner="worker",
+        lease_expires_at=datetime.now(UTC) + timedelta(minutes=1),
+        last_error_code=None,
+        reconciled_at=None,
+    )
+    outcome = SimpleNamespace(outcome="not_deleted", request_id=None, error_code=None)
+
+    resolved = routes._resolve_ambiguous_cargo_deletion(
+        intent,
+        outcome,
+        now=datetime.now(UTC),
+    )
+
+    assert resolved is False
+    assert intent.state == "manual_review"
+    assert intent.storage_outcome == "not_deleted"
+    assert intent.lease_owner is None
+    assert intent.lease_expires_at is None
+    assert intent.last_error_code == "storage_object_present_after_ambiguous_delete"
