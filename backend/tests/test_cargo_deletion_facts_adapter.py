@@ -6,7 +6,6 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.db.base import Base
-from app.domains.identity import models as identity_models  # noqa: F401
 from app.domains.cargo.evidence_lifecycle import (
     CargoDeliveryEvidenceClassification,
     CargoDeliveryEvidenceCopyInventory,
@@ -16,6 +15,7 @@ from app.domains.cargo.evidence_lifecycle import (
     CargoDeliveryEvidenceRightsRequest,
 )
 from app.domains.cargo.deletion_decision import build_deletion_facts, evaluate_deletion
+from app.domains.identity import models as identity_models  # noqa: F401
 
 
 def _database_snapshot(*, mandatory_deadline, selected_deadline):
