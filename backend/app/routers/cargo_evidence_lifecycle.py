@@ -899,6 +899,25 @@ def approve_and_execute_evidence_deletion(
     primary_copy = next((copy for copy in copies if copy.copy_class == "primary" and copy.lifecycle_status == "present"), None)
     if primary_copy is None:
         raise HTTPException(status_code=409, detail="Primary evidence copy is not in a verified present state.")
+    # Rebuild the complete decision snapshot from current persisted facts at
+    # the final storage boundary. Earlier dry-run/approval checks are not authority.
+    decision_facts = build_deletion_facts(
+        db,
+        evidence=evidence,
+        deletion_request=item,
+        approver_id=context.user.id,
+        now=datetime.now(UTC),
+        deletion_enabled=settings.cargo_evidence_deletion_enabled,
+    )
+    if decision_facts is None:
+        raise HTTPException(status_code=409, detail="Deletion decision input is unavailable; deletion fails closed.")
+    decision = evaluate_deletion(decision_facts)
+    if not decision.allowed:
+        raise HTTPException(
+            status_code=409,
+            detail="Unified deletion decision blocked execution: "
+            + ", ".join(decision.reason_codes) + ".",
+        )
     item.approved_by = context.user.id
     item.approved_at = datetime.now(UTC)
     item.executed_by = context.user.id
