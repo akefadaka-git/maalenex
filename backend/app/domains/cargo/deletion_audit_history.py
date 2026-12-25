@@ -27,8 +27,8 @@ CORE_EVENT_TYPES = (
 )
 MAX_HISTORY_EVENTS = 200
 MAX_HISTORY_WINDOW_DAYS = 3650
-_OPERATION_KEY = re.compile(r"cargo-evidence-delete:v1:([0-9a-fA-F-]{36})\\Z")
-_SAFE_ROLE = re.compile(r"[A-Za-z0-9_.:-]{1,64}\\Z")
+_OPERATION_KEY = re.compile(r"cargo-evidence-delete:v1:([0-9a-fA-F-]{36})\Z")
+_SAFE_ROLE = re.compile(r"[A-Za-z0-9_.:-]{1,64}\Z")
 
 # Coverage describes the producer contract, not whether a row happened to be found.
 PRODUCER_COVERAGE = {
