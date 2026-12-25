@@ -1,6 +1,6 @@
 # C3 O1/O2 Audit-History Boundary Decision
 
-Status: boundary decision documented; O1 audit-history query and producer-coverage validation remain outstanding. This note does not claim audit history is implemented or accepted.
+Status: boundary decision implemented for O1. Authorization A producer contracts are persisted and tested; Authorization B read-only retrieval is implemented in `backend/app/domains/cargo/deletion_audit_history.py`. Exact-SHA acceptance is pending. O2 remains separately gated.
 
 ## Decision
 
@@ -18,18 +18,18 @@ Moving audit-history retrieval entirely to O2 would put persistence queries and 
 
 ## O1 responsibilities — read-only data layer
 
-O1 must, in a separately authorized implementation change:
+O1 responsibilities are implemented as follows:
 
-1. Query only existing `audit_events` rows; never call `record_event` or write/repair audit data.
+1. Queries only existing `audit_events` rows and the deletion-request/evidence relationship; never calls `record_event` or writes/repairs audit data.
 2. Define a reviewed C3 event/resource allowlist. Do not treat every generic audit event as a C3 recovery event.
-3. Return a bounded, deterministic event-history view ordered by `occurred_at` and a stable tie-breaker, with explicit time-window and result-limit semantics.
-4. Correlate relevant events to persisted deletion request/intent records using existing request/resource/correlation fields where available. Missing correlation must be represented as unavailable, not guessed.
-5. Expose only a minimal safe projection: event type, action, outcome, reason code, occurrence time, actor type/role snapshot where approved, and opaque correlation references. Never expose raw actor IDs, resource IDs, request IDs, correlation IDs, object keys, storage request IDs, secrets, or unreviewed metadata.
+3. Returns a bounded, deterministic event-history view ordered by `occurred_at` and audit UUID, with a maximum 3,650-day window and a hard 200-event result cap.
+4. Correlates canonical deletion-request resource pairs and exact legacy operation keys; unique-evidence legacy links are conservative, while multi-request evidence links are marked ambiguous. `request_id`, timestamp proximity, and actor identity are not used.
+5. Exposes only event type, derived action, normalized outcome, allowlisted reason code, occurrence time, bounded actor type/role, correlation status, and an opaque pseudonymous event reference. Raw IDs and all raw metadata are excluded.
 6. Preserve the distinction between current-state snapshots and append-only event history. Do not infer a complete history from current state or from an empty event query.
-7. Report producer coverage as **unverified/incomplete** until tests establish that each required C3 event path records the expected event. An empty result is not proof that no event occurred when producer coverage is unknown.
-8. Use SELECT-only SQL and bounded query behavior. Add tests for query read-only behavior, time bounds, ordering, result caps, redaction, correlation, missing correlation, and event-producer coverage before claiming O1 audit-history acceptance.
+7. Reports producer coverage per event contract. The eight Authorization A event types are verified by PostgreSQL persistence tests; legacy event types remain unverified or partial. Overall history completeness is therefore `incomplete`, and an empty result is not proof that no event occurred.
+8. Uses SELECT-only SQL and bounded query behavior. PostgreSQL tests cover read-only statements, time bounds, result caps, canonical/legacy/ambiguous correlation, safe projection, and incomplete producer coverage.
 
-No new event producer, schema migration, index migration, backfill, or audit mutation is authorized by this boundary decision. If later query-plan evidence demonstrates a required index, propose it separately for review rather than adding it implicitly.
+No schema migration, index migration, backfill, or audit mutation was introduced. Any future query-plan-driven index proposal remains separately gated.
 
 ## O2 responsibilities — authenticated access layer
 
@@ -49,7 +49,8 @@ This work does not authorize or introduce recovery workers, retries, lease acqui
 
 ## Acceptance interpretation
 
-- The existing O1 implementation and its passing exact-SHA CI validate the currently implemented read-only recovery snapshot and diagnostics.
-- They do **not** validate audit-history retrieval or C3 audit-event producer completeness.
-- Therefore O1 is not fully complete against the broader O0 audit-history requirement until the read-only event-history query and its tests are implemented and validated in a separately authorized change.
+- The existing snapshot implementation and its earlier exact-SHA CI validate current-state recovery diagnostics.
+- Authorization A producer tests validate the eight new request-scoped event producers.
+- The new O1 retrieval service is now implemented and has dedicated PostgreSQL tests; its final acceptance depends on the exact-SHA workflow passing.
+- O1 does not claim complete history because the five legacy producer contracts remain unverified or partial.
 - O2 remains a later, separately gated API/authorization stage; it is not the place to defer O1's data collection responsibility.
