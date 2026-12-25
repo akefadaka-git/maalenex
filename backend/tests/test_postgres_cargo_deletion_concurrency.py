@@ -1812,3 +1812,66 @@ def test_postgres_deletion_audit_history_enforces_time_window_and_hard_event_cap
             db, deletion_request_id=UUID(request_id),
             observed_at=observed_at, max_events=MAX_HISTORY_EVENTS + 1,
         )
+
+@pytest.mark.parametrize(
+    ("action", "outcome"),
+    [
+        ("deletion_requested", "success"),
+        ("deletion_decision_denied", "denied"),
+        ("deletion_intent_prepared", "success"),
+        ("deletion_recovery_required", "blocked"),
+        ("deletion_completed", "success"),
+    ],
+)
+def test_postgres_legacy_deletion_audit_helper_persists_each_event_type(action, outcome):
+    """Verify each existing evidence-scoped legacy event is committed to PostgreSQL."""
+    from types import SimpleNamespace
+
+    evidence_id = uuid4()
+    dispatch_id = uuid4()
+    organization_id = uuid4()
+    actor_id = uuid4()
+    context = SimpleNamespace(user=SimpleNamespace(id=actor_id))
+    evidence = SimpleNamespace(
+        id=evidence_id,
+        dispatch_id=dispatch_id,
+        carrier_organization_id=organization_id,
+    )
+    metadata_extra = {}
+    if action in {"deletion_intent_prepared", "deletion_recovery_required"}:
+        metadata_extra["operation_key"] = f"cargo-evidence-delete:v1:{uuid4()}"
+
+    with SessionLocal() as db:
+        routes._audit(
+            db,
+            context=context,
+            evidence=evidence,
+            action=action,
+            outcome=outcome,
+            reason="synthetic legacy PostgreSQL persistence verification",
+            metadata_extra=metadata_extra,
+        )
+        db.commit()
+
+    event_type = f"cargo.delivery_evidence.{action}"
+    with SessionLocal() as db:
+        persisted = db.scalar(
+            select(AuditEvent).where(
+                AuditEvent.event_type == event_type,
+                AuditEvent.resource_type == "cargo_delivery_evidence",
+                AuditEvent.resource_id == str(evidence_id),
+            )
+        )
+
+    assert persisted is not None
+    assert persisted.event_type == event_type
+    assert persisted.action == action
+    assert persisted.outcome == outcome
+    assert persisted.actor_type == "staff"
+    assert persisted.actor_id == str(actor_id)
+    assert persisted.organization_id == organization_id
+    assert persisted.reason_code == "synthetic legacy PostgreSQL persistence verification"
+    assert persisted.metadata_redacted["evidence_id"] == str(evidence_id)
+    assert persisted.metadata_redacted["dispatch_id"] == str(dispatch_id)
+    if metadata_extra:
+        assert persisted.metadata_redacted["operation_key"] == metadata_extra["operation_key"]
