@@ -1646,6 +1646,7 @@ def test_postgres_deletion_audit_history_is_read_only_correlated_and_redacted():
         )
         db.add(second_request)
         db.flush()
+        batch["request_ids"].append(str(second_request.id))
         db.add_all([
             AuditEvent(
                 event_type="cargo.delivery_evidence.deletion_verified",
