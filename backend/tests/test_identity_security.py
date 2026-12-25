@@ -53,8 +53,8 @@ def _test_settings(**overrides):
     return Settings(_env_file=None, **values)
 
 
-def test_runtime_configuration_rejects_production_environment():
-    with pytest.raises(ValidationError, match="Only development/test environments"):
+def test_runtime_configuration_rejects_production_environment_with_local_database():
+    with pytest.raises(ValidationError, match="remote PostgreSQL endpoint"):
         _test_settings(app_env="production")
 
 
