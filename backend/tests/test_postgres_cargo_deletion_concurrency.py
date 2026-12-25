@@ -31,8 +31,6 @@ from app.routers import cargo_evidence_lifecycle as routes
 
 
 def test_postgres_recovery_observability_reports_existing_states_and_diagnostics():
-    from sqlalchemy import event
-
     from app.domains.cargo.recovery_observability import (
         RECOVERY_STATES,
         build_recovery_observability_snapshot,
