@@ -64,10 +64,10 @@ class Settings(BaseSettings):
                 raise ValueError("SMTP implicit SSL and STARTTLS cannot both be enabled.")
             if bool(self.identity_smtp_username) != bool(self.identity_smtp_password):
                 raise ValueError("SMTP username and password must be configured together.")
-        if self.app_env not in {"development", "test", "staging"}:
-            raise ValueError("Only development/test environments and synthetic-only staging are permitted.")
+        if self.app_env not in {"development", "test", "staging", "production"}:
+            raise ValueError("APP_ENV must be development, test, staging, or production.")
         if not self.synthetic_data_only:
-            raise ValueError("Synthetic-only mode is mandatory in every supported environment.")
+            raise ValueError("Synthetic-only mode is mandatory until a separately approved data-activation phase.")
         if "*" in self.allowed_origins:
             raise ValueError(
                 "CORS_ORIGINS must enumerate explicit origins when credentialed CORS is enabled."
@@ -85,7 +85,7 @@ class Settings(BaseSettings):
                 raise ValueError("Development/test database host must be local.")
             if database.database != "maalenex_dev":
                 raise ValueError("Development/test database name must be maalenex_dev.")
-        else:
+        elif self.app_env == "staging":
             host = database.host or ""
             render_external_host = host.endswith(".render.com")
             render_internal_host = host.startswith("dpg-") and all(
@@ -106,6 +106,51 @@ class Settings(BaseSettings):
                 raise ValueError("Staging CORS origins must be explicit HTTPS origins.")
             if not self.secure_cookies:
                 raise ValueError("Staging must set SECURE_COOKIES=true.")
+        else:
+            host = (database.host or "").lower()
+            if host in {"localhost", "127.0.0.1", "::1"} or not host:
+                raise ValueError("Production database host must be a remote PostgreSQL endpoint.")
+            if database.database in {
+                "maalenex_dev", "maalenex_staging", "maalenex_staging_db"
+            }:
+                raise ValueError("Production must use a database isolated from development and staging.")
+            if database.query.get("sslmode") != "verify-full":
+                raise ValueError("Production database connections must set sslmode=verify-full.")
+            if not database.username or not database.password:
+                raise ValueError("Production database credentials must be supplied through secrets.")
+            origins = self.allowed_origins
+            if not origins or any(not origin.startswith("https://") for origin in origins):
+                raise ValueError("Production CORS origins must be explicit HTTPS origins.")
+            if not self.secure_cookies:
+                raise ValueError("Production must set SECURE_COOKIES=true.")
+            if not self.identity_encryption_key or len(self.identity_encryption_key.encode()) < 32:
+                raise ValueError("Production requires IDENTITY_ENCRYPTION_KEY with at least 32 bytes.")
+            if not self.identity_lookup_key or len(self.identity_lookup_key.encode()) < 32:
+                raise ValueError("Production requires IDENTITY_LOOKUP_KEY with at least 32 bytes.")
+            if self.identity_encryption_key == self.identity_lookup_key:
+                raise ValueError("Identity encryption and lookup keys must be independently generated.")
+            if self.identity_expose_test_tokens:
+                raise ValueError("Production must never expose identity test tokens.")
+            disabled_capabilities = {
+                "identity email delivery": self.identity_email_delivery_enabled,
+                "object storage": self.object_storage_enabled,
+                "cargo evidence retention activation": self.cargo_evidence_retention_activation_enabled,
+                "cargo evidence deletion": self.cargo_evidence_deletion_enabled,
+                "cargo evidence orphan cleanup": self.cargo_evidence_orphan_cleanup_enabled,
+                "scheduler": self.scheduler_enabled,
+                "notification dispatcher": self.notification_dispatcher_enabled,
+                "email notifications": self.notifications_email_enabled,
+                "SMS notifications": self.notifications_sms_enabled,
+                "push notifications": self.notifications_push_enabled,
+                "WhatsApp notifications": self.notifications_whatsapp_business_enabled,
+                "Telegram notifications": self.notifications_telegram_enabled,
+            }
+            enabled = [name for name, is_enabled in disabled_capabilities.items() if is_enabled]
+            if enabled:
+                raise ValueError(
+                    "Production synthetic-only runtime cannot enable side-effect capabilities: "
+                    + ", ".join(enabled)
+                )
 
         return self
 
