@@ -1,6 +1,6 @@
 # C3 O1/O2 Audit-History Boundary Decision
 
-Status: boundary decision implemented for O1. Authorization A producer contracts are persisted and tested; Authorization B read-only retrieval is implemented in `backend/app/domains/cargo/deletion_audit_history.py`. Exact-SHA acceptance is pending. O2 remains separately gated.
+Status: boundary decision implemented for O1. Authorization A producer contracts are persisted and tested; Authorization B read-only retrieval is implemented in `backend/app/domains/cargo/deletion_audit_history.py`. Exact-SHA PostgreSQL acceptance passed at `8c260071b1de32302232853f298cd7a66f0ac6d2` (run #70 / `51746037882`; 118 passed, Ruff passed). O2 remains separately gated.
 
 ## Decision
 
@@ -51,6 +51,6 @@ This work does not authorize or introduce recovery workers, retries, lease acqui
 
 - The existing snapshot implementation and its earlier exact-SHA CI validate current-state recovery diagnostics.
 - Authorization A producer tests validate the eight new request-scoped event producers.
-- The new O1 retrieval service is now implemented and has dedicated PostgreSQL tests; its final acceptance depends on the exact-SHA workflow passing.
+- The new O1 retrieval service is implemented and dedicated PostgreSQL tests and exact-SHA workflow #70 passed.
 - O1 does not claim complete history because the five legacy producer contracts remain unverified or partial.
 - O2 remains a later, separately gated API/authorization stage; it is not the place to defer O1's data collection responsibility.
