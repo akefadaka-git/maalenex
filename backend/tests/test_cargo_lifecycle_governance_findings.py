@@ -3,8 +3,8 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from uuid import uuid4
 
-from fastapi import HTTPException
 import pytest
+from fastapi import HTTPException
 
 from app.domains.cargo.evidence_lifecycle import CargoDeliveryEvidence
 from app.routers import cargo_evidence_lifecycle as routes

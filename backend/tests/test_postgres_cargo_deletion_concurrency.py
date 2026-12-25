@@ -589,8 +589,8 @@ def test_postgres_endpoint_unrecognized_provider_outcome_is_manual_review(monkey
 
 def test_postgres_concurrent_approval_endpoint_executes_one_synthetic_delete(monkeypatch):
     """Two independent sessions race through the real endpoint; one provider DELETE wins."""
-    from types import SimpleNamespace
     import time
+    from types import SimpleNamespace
 
     _intent_id, request_id = _seed_intents(count=1)[0]
     approver_id = UUID(_SEEDED_BATCHES[-1]["approver_id"])
