@@ -1,6 +1,6 @@
 # C3 O1 Audit Producer-Gap and Correlation Specification
 
-Status: the eight producer gaps are implemented under the user's separate Authorization A. PostgreSQL route-level persistence tests and exact-SHA acceptance passed. O1 audit-history retrieval remains separately gated and is not implemented.
+Status: Authorization A producer implementation and Authorization B O1 read-only retrieval are implemented. See `docs/cargo/C3_O1_AUDIT_HISTORY_RETRIEVAL.md` for the retrieval contract and exact-SHA acceptance record.
 
 Inspection baseline: `f9fdd1f652f8acf650b3086976cc101246c005cb`\nImplementation source: `a41fddecc7143262b5b5163198a3f841d12345c3`\nLatest acceptance SHA: `3c33a916adf28c29d1c227c5e54dca3ba564ee06`
 Related boundary decision: `docs/cargo/C3_O1_O2_AUDIT_HISTORY_BOUNDARY.md`
@@ -9,7 +9,7 @@ Related boundary decision: `docs/cargo/C3_O1_O2_AUDIT_HISTORY_BOUNDARY.md`
 
 This specification freezes the observed C3 deletion audit-event inventory, identifies missing lifecycle producers, and defines the correlation contract required for a later O1 read-only event-history service.
 
-It does not implement producers, query audit history, change schemas, add indexes, backfill events, or authorize recovery behavior changes.
+It records the producer contract and correlation policy. The separately authorized O1 retrieval implementation is in `backend/app/domains/cargo/deletion_audit_history.py`; it does not change schemas, add indexes, backfill events, or authorize recovery behavior changes.
 
 The source inspection covers the C3 deletion lifecycle in `backend/app/routers/cargo_evidence_lifecycle.py`, the shared audit service/model, the audit migration, the cleanup job, and the relevant PostgreSQL tests. Source-level presence is not proof of persisted runtime coverage; persistence coverage remains unverified until PostgreSQL tests exercise real `record_event` commits and retrieval.
 
