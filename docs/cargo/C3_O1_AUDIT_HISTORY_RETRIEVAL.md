@@ -56,11 +56,11 @@ Coverage is reported independently of event-row count:
 | `deletion_cancelled` | verified |
 | `deletion_requested` | unverified |
 | `deletion_decision_denied` | unverified |
-| `deletion_intent_prepared` | partial |
-| `deletion_recovery_required` | partial |
+| `deletion_intent_prepared` | unverified |
+| `deletion_recovery_required` | unverified |
 | `deletion_completed` | unverified |
 
-The five legacy event contracts are not promoted to verified by source inspection alone. Therefore the current history completeness is `incomplete`, even when all returned rows correlate exactly. A zero-row result never proves that no activity occurred.
+The five legacy event contracts are all `unverified`: source call sites exist, but PostgreSQL tests have not proven their persisted-event behavior. They are not promoted to `partial` or `verified` on source inspection alone. Therefore the current history completeness is `incomplete`, even when all returned rows correlate exactly. A zero-row result never proves that no activity occurred.
 
 ## PostgreSQL acceptance tests
 
