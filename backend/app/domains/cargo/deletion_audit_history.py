@@ -1,8 +1,8 @@
 """Bounded, read-only audit history for one C3 evidence-deletion request."""
 
+import re
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
-import re
 from uuid import UUID
 
 from sqlalchemy import and_, func, or_, select
