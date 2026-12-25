@@ -6,6 +6,7 @@ on:
       - feat/cargo-c3-deletion-decision
       - feat/c3-concurrency-idempotency
       - fix/c3-lifecycle-governance-endpoint-acceptance
+      - feat/c3-recovery-observability-o1
     paths:
       - .github/workflows/c3-exact-sha-deletion-acceptance.yml
       - backend/app/jobs/cargo_evidence_cleanup.py
@@ -14,6 +15,8 @@ on:
       - backend/app/domains/cargo/manifest.py
       - backend/app/domains/fleet/object_storage.py
       - backend/app/routers/cargo_evidence_lifecycle.py
+      - backend/app/domains/cargo/recovery_observability.py
+      - backend/app/domains/cargo/deletion_audit_history.py
       - backend/migrations/versions/0031_cargo_deletion_execution_intents.py
       - backend/migrations/versions/0032_cargo_class_status.py
       - backend/tests/test_cargo_lifecycle_governance_findings.py
@@ -103,6 +106,8 @@ jobs:
           app/domains/cargo/deletion_decision.py
           app/domains/fleet/object_storage.py
           app/routers/cargo_evidence_lifecycle.py
+          app/domains/cargo/recovery_observability.py
+          app/domains/cargo/deletion_audit_history.py
           migrations/versions/0031_cargo_deletion_execution_intents.py
           tests/test_cargo_deletion_intents.py
           tests/test_postgres_cargo_deletion_concurrency.py

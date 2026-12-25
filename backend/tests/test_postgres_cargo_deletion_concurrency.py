@@ -11,6 +11,7 @@ from sqlalchemy import delete, event, func, select
 from sqlalchemy.orm import Session as SQLAlchemySession
 
 from app.db.session import SessionLocal
+from app.domains.audit.models import AuditEvent
 from app.domains.cargo.dispatch import CargoDispatch
 from app.domains.cargo.evidence_lifecycle import (
     CargoDeliveryEvidence,
@@ -27,6 +28,113 @@ from app.domains.cargo.models import CargoConsignment
 from app.domains.identity.models import User
 from app.domains.organizations.models import Organization
 from app.routers import cargo_evidence_lifecycle as routes
+
+
+def test_postgres_recovery_observability_reports_existing_states_and_diagnostics():
+    from app.domains.cargo.recovery_observability import (
+        RECOVERY_STATES,
+        build_recovery_observability_snapshot,
+    )
+
+    seeded = _seed_intents(count=len(RECOVERY_STATES))
+    observed_at = datetime.now(UTC)
+    by_state = dict(zip(RECOVERY_STATES, seeded, strict=True))
+
+    with SessionLocal() as db:
+        for state, (intent_id_text, request_id_text) in by_state.items():
+            intent = db.get(CargoDeliveryEvidenceDeletionIntent, UUID(intent_id_text))
+            deletion_request = db.get(
+                CargoDeliveryEvidenceDeletionRequest, UUID(request_id_text),
+            )
+            assert intent is not None and deletion_request is not None
+            intent.state = state
+            intent.updated_at = observed_at - timedelta(hours=2)
+            intent.attempt_count = 1
+            intent.started_at = observed_at - timedelta(hours=3)
+            if state == "executing":
+                intent.lease_owner = "synthetic-expired-observer"
+                intent.lease_expires_at = observed_at - timedelta(minutes=5)
+                intent.started_at = None
+            elif state == "outcome_unknown":
+                intent.updated_at = observed_at - timedelta(minutes=20)
+            elif state == "manual_review":
+                intent.lease_owner = "synthetic-retained-observer"
+                intent.lease_expires_at = observed_at + timedelta(minutes=5)
+                deletion_request.created_at = observed_at - timedelta(hours=25)
+            elif state == "completed":
+                # Deliberately inconsistent request/evidence facts exercise diagnostics.
+                intent.storage_outcome = "deleted"
+                intent.completed_at = observed_at
+                deletion_request.status = "requested"
+            elif state == "cancelled":
+                # A completed request without tombstone/certificate is intentionally seeded.
+                deletion_request.status = "completed"
+                evidence = db.get(CargoDeliveryEvidence, deletion_request.evidence_id)
+                assert evidence is not None
+                evidence.lifecycle_state = "deleted"
+                evidence.storage_deleted_at = observed_at
+                intent.storage_outcome = "deleted"
+        db.commit()
+
+    engine = SessionLocal.kw["bind"]
+    statements = []
+
+    def capture_sql(_conn, _cursor, statement, _parameters, _context, _executemany):
+        statements.append(statement.lstrip().split(None, 1)[0].upper())
+
+    event.listen(engine, "before_cursor_execute", capture_sql)
+    try:
+        with SessionLocal() as db:
+            snapshot = build_recovery_observability_snapshot(
+                db, observed_at=observed_at, finding_limit=100,
+            )
+    finally:
+        event.remove(engine, "before_cursor_execute", capture_sql)
+
+    assert snapshot["summary"]["intent_counts_by_state"] == {
+        state: 1 for state in RECOVERY_STATES
+    }
+    assert snapshot["summary"]["attempt_count_sum"] == len(RECOVERY_STATES)
+    assert snapshot["summary"]["active_lease_count"] == 1
+    assert snapshot["summary"]["expired_lease_count"] == 1
+    assert snapshot["summary"]["unexpected_retained_lease_count"] == 1
+    assert snapshot["summary"]["manual_review_count"] == 1
+    assert snapshot["aging"]["outcome_unknown_count"] == 1
+    assert snapshot["reconciliation"]["separate_event_ledger_available"] is False
+    assert snapshot["attempts"]["history_available"] is False
+    assert snapshot["manual_review_error_categories"]["unknown"] == 1
+    assert {
+        "C3-OBS-001", "C3-OBS-002", "C3-OBS-003", "C3-OBS-004",
+        "C3-OBS-005", "C3-OBS-006", "C3-OBS-007", "C3-OBS-008",
+        "C3-OBS-009",
+    }.issubset(snapshot["finding_counts_by_code"])
+    assert all(statement == "SELECT" for statement in statements), statements
+
+
+def test_postgres_recovery_observability_bounds_findings_without_losing_counts():
+    from app.domains.cargo.recovery_observability import (
+        build_recovery_observability_snapshot,
+    )
+
+    seeded = _seed_intents(count=3, initial_state="executing")
+    observed_at = datetime.now(UTC)
+    with SessionLocal() as db:
+        for intent_id_text, _request_id_text in seeded:
+            intent = db.get(CargoDeliveryEvidenceDeletionIntent, UUID(intent_id_text))
+            assert intent is not None
+            intent.lease_owner = "synthetic-expired-observer"
+            intent.lease_expires_at = observed_at - timedelta(minutes=5)
+        db.commit()
+
+    with SessionLocal() as db:
+        snapshot = build_recovery_observability_snapshot(
+            db, observed_at=observed_at, finding_limit=1,
+        )
+
+    assert snapshot["finding_counts_by_code"]["C3-OBS-001"] == 3
+    assert len(snapshot["integrity_findings"]) == 1
+    assert snapshot["findings_truncated"] is True
+
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("RUN_POSTGRES_INTEGRATION") != "1",
@@ -1166,3 +1274,893 @@ def test_postgres_classification_downgrade_refuses_to_truncate_persisted_value(m
         assert columns["classification_status"]["type"].length == 48
         assert persisted_value == oversized_value
         db.rollback()
+
+
+def test_postgres_recovery_observability_uses_manual_review_state_age_not_request_age():
+    from app.domains.cargo.recovery_observability import build_recovery_observability_snapshot
+
+    seeded = _seed_intents(count=2)
+    observed_at = datetime.now(UTC)
+    with SessionLocal() as db:
+        recent_id, recent_request_id = seeded[0]
+        stale_id, stale_request_id = seeded[1]
+        recent = db.get(CargoDeliveryEvidenceDeletionIntent, UUID(recent_id))
+        recent_request = db.get(CargoDeliveryEvidenceDeletionRequest, UUID(recent_request_id))
+        stale = db.get(CargoDeliveryEvidenceDeletionIntent, UUID(stale_id))
+        stale_request = db.get(CargoDeliveryEvidenceDeletionRequest, UUID(stale_request_id))
+        assert recent is not None and recent_request is not None
+        assert stale is not None and stale_request is not None
+        recent.state = "manual_review"
+        recent.updated_at = observed_at - timedelta(minutes=10)
+        recent_request.created_at = observed_at - timedelta(days=30)
+        stale.state = "manual_review"
+        stale.updated_at = observed_at - timedelta(hours=25)
+        stale_request.created_at = observed_at - timedelta(minutes=5)
+        db.commit()
+
+    with SessionLocal() as db:
+        snapshot = build_recovery_observability_snapshot(db, observed_at=observed_at)
+
+    assert snapshot["aging"]["manual_review_oldest_seconds"] == 25 * 60 * 60
+    assert snapshot["finding_counts_by_code"]["C3-OBS-003"] == 1
+
+
+def test_postgres_recovery_observability_prioritizes_critical_findings_over_warnings():
+    from app.domains.cargo.recovery_observability import build_recovery_observability_snapshot
+
+    seeded = _seed_intents(count=4)
+    observed_at = datetime.now(UTC)
+    with SessionLocal() as db:
+        for intent_id, _request_id in seeded[:3]:
+            intent = db.get(CargoDeliveryEvidenceDeletionIntent, UUID(intent_id))
+            assert intent is not None
+            intent.state = "executing"
+            intent.lease_owner = "synthetic-expired-observer"
+            intent.lease_expires_at = observed_at - timedelta(minutes=5)
+        _critical_intent_id, critical_request_id = seeded[3]
+        critical_request = db.get(
+            CargoDeliveryEvidenceDeletionRequest, UUID(critical_request_id),
+        )
+        assert critical_request is not None
+        critical_request.status = "completed"
+        db.commit()
+
+    with SessionLocal() as db:
+        snapshot = build_recovery_observability_snapshot(
+            db, observed_at=observed_at, finding_limit=1,
+        )
+
+    assert snapshot["finding_counts_by_code"]["C3-OBS-001"] == 3
+    assert snapshot["finding_counts_by_code"]["C3-OBS-004"] == 1
+    assert len(snapshot["integrity_findings"]) == 1
+    assert snapshot["integrity_findings"][0]["code"] == "C3-OBS-004"
+    assert snapshot["findings_truncated"] is True
+
+
+def test_postgres_recovery_observability_flags_unverified_or_unissued_certificates():
+    from app.domains.cargo.recovery_observability import build_recovery_observability_snapshot
+
+    seeded = _seed_intents(count=2)
+    observed_at = datetime.now(UTC)
+    with SessionLocal() as db:
+        for index, (_intent_id, request_id) in enumerate(seeded):
+            deletion_request = db.get(
+                CargoDeliveryEvidenceDeletionRequest, UUID(request_id),
+            )
+            assert deletion_request is not None
+            deletion_request.status = "completed"
+            tombstone = CargoDeliveryEvidenceTombstone(
+                evidence_digest=f"{index + 1:064x}",
+                deletion_request_id=deletion_request.id,
+                policy_version="synthetic-c3-policy",
+                legal_basis_reference="synthetic-legal-basis",
+                copy_reconciliation_status="verified",
+                deleted_at=observed_at,
+            )
+            db.add(tombstone)
+            db.flush()
+            db.add(CargoDeliveryEvidenceDestructionCertificate(
+                tombstone_id=tombstone.id,
+                certificate_reference=f"SYNTHETIC-CERT-{index}",
+                verification_status="pending" if index == 0 else "verified",
+                issued_at=None,
+            ))
+        db.commit()
+
+    with SessionLocal() as db:
+        snapshot = build_recovery_observability_snapshot(db, observed_at=observed_at)
+
+    assert snapshot["finding_counts_by_code"]["C3-OBS-005"] == 2
+    assert sum(item["code"] == "C3-OBS-005" for item in snapshot["integrity_findings"]) == 2
+    assert snapshot["reference_policy"]["anonymization"] is False
+    assert snapshot["reference_policy"]["stable_across_snapshots"] is True
+
+
+def test_postgres_verification_route_persists_canonical_deletion_audit_event(monkeypatch):
+    """The real verification route commits its event against the deletion request."""
+    from types import SimpleNamespace
+
+    _intent_id, request_id = _seed_intents(count=1)[0]
+    batch = _SEEDED_BATCHES[-1]
+    approver_id = UUID(batch["approver_id"])
+    policy = SimpleNamespace(version="synthetic-c3-policy")
+
+    monkeypatch.setattr(routes.settings, "cargo_evidence_deletion_enabled", True)
+    monkeypatch.setattr(routes, "require_csrf", lambda *args, **kwargs: None)
+    monkeypatch.setattr(routes, "_allowed", lambda *args, **kwargs: True)
+    monkeypatch.setattr(routes, "_active_hold", lambda *args, **kwargs: None)
+    monkeypatch.setattr(routes, "deletion_governance_blockers", lambda *args, **kwargs: ())
+    monkeypatch.setattr(routes, "_active_policy", lambda *args, **kwargs: policy)
+
+    with SessionLocal() as db:
+        result = routes.verify_evidence_deletion_dry_run(
+            UUID(request_id),
+            routes.EvidenceDeletionDryRun(dry_run_reference="synthetic-dry-run-verified"),
+            SimpleNamespace(),
+            SimpleNamespace(user=SimpleNamespace(id=approver_id)),
+            db,
+        )
+        assert result["copy_reconciliation_status"] == "verified"
+
+    with SessionLocal() as db:
+        event_row = db.scalar(select(AuditEvent).where(
+            AuditEvent.event_type == "cargo.delivery_evidence.deletion_verified",
+            AuditEvent.resource_type == "cargo_delivery_evidence_deletion_request",
+            AuditEvent.resource_id == request_id,
+            AuditEvent.correlation_id == request_id,
+        ))
+    assert event_row is not None
+    assert event_row.request_id is None
+    assert event_row.outcome == "success"
+    assert event_row.metadata_redacted == {"copy_reconciliation_status": "verified"}
+
+
+def test_postgres_approval_route_persists_approval_execution_and_provider_events(monkeypatch):
+    """Approval, execution claim and provider result events persist with one request key."""
+    from types import SimpleNamespace
+
+    _intent_id, request_id = _seed_intents(count=1)[0]
+    batch = _SEEDED_BATCHES[-1]
+    approver_id = UUID(batch["approver_id"])
+    policy = SimpleNamespace(
+        version="synthetic-c3-policy",
+        legal_validation_reference="synthetic-legal",
+    )
+    decision = SimpleNamespace(
+        allowed=True,
+        policy_version="cargo-deletion-v1",
+        decision_code="deletion_allowed",
+        reason_codes=(),
+    )
+    target = SimpleNamespace(
+        provider="s3_compatible_unversioned",
+        endpoint_fingerprint="a" * 64,
+        bucket="synthetic-c3-bucket",
+        region="synthetic-region",
+    )
+
+    with SessionLocal() as db:
+        old_intent = db.scalar(select(CargoDeliveryEvidenceDeletionIntent).where(
+            CargoDeliveryEvidenceDeletionIntent.deletion_request_id == UUID(request_id),
+        ))
+        assert old_intent is not None
+        db.delete(old_intent)
+        db.commit()
+
+    monkeypatch.setattr(routes.settings, "cargo_evidence_deletion_enabled", True)
+    monkeypatch.setattr(routes, "require_csrf", lambda *args, **kwargs: None)
+    monkeypatch.setattr(routes, "_allowed", lambda *args, **kwargs: True)
+    monkeypatch.setattr(routes, "_active_hold", lambda *args, **kwargs: None)
+    monkeypatch.setattr(routes, "deletion_governance_blockers", lambda *args, **kwargs: ())
+    monkeypatch.setattr(routes, "_active_policy", lambda *args, **kwargs: policy)
+    monkeypatch.setattr(routes, "build_deletion_facts", lambda *args, **kwargs: object())
+    monkeypatch.setattr(routes, "evaluate_deletion", lambda *args, **kwargs: decision)
+    monkeypatch.setattr(routes, "prepare_cargo_delivery_delete_target", lambda **kwargs: target)
+    monkeypatch.setattr(routes, "cargo_delete_target_matches_intent", lambda **kwargs: True)
+    monkeypatch.setattr(
+        routes, "execute_cargo_delivery_delete",
+        lambda **kwargs: SimpleNamespace(
+            outcome="deleted", request_id="synthetic-provider-request", version_id=None,
+        ),
+    )
+    monkeypatch.setattr(
+        routes, "reconcile_cargo_delivery_delete",
+        lambda **kwargs: pytest.fail("A confirmed provider deletion must not reconcile."),
+    )
+
+    with SessionLocal() as db:
+        result = routes.approve_and_execute_evidence_deletion(
+            UUID(request_id),
+            routes.EvidenceDeletionApproval(confirmation="approve"),
+            SimpleNamespace(),
+            SimpleNamespace(user=SimpleNamespace(id=approver_id)),
+            db,
+        )
+    assert result["status"] == "completed"
+
+    with SessionLocal() as db:
+        created_intent = db.scalar(select(CargoDeliveryEvidenceDeletionIntent).where(
+            CargoDeliveryEvidenceDeletionIntent.deletion_request_id == UUID(request_id),
+        ))
+        assert created_intent is not None
+        batch["intent_ids"].append(str(created_intent.id))
+        rows = db.scalars(select(AuditEvent).where(
+            AuditEvent.correlation_id == request_id,
+            AuditEvent.resource_type == "cargo_delivery_evidence_deletion_request",
+            AuditEvent.resource_id == request_id,
+        )).all()
+    by_type = {row.event_type: row for row in rows}
+    expected = {
+        "cargo.delivery_evidence.deletion_approved",
+        "cargo.delivery_evidence.deletion_execution_started",
+        "cargo.delivery_evidence.deletion_provider_outcome",
+    }
+    assert expected.issubset(by_type)
+    assert by_type["cargo.delivery_evidence.deletion_approved"].outcome == "success"
+    assert by_type["cargo.delivery_evidence.deletion_execution_started"].outcome == "started"
+    assert by_type["cargo.delivery_evidence.deletion_execution_started"].metadata_redacted["attempt_number"] == 1
+    assert by_type["cargo.delivery_evidence.deletion_provider_outcome"].outcome == "deleted"
+    assert all(row.request_id is None for row in rows)
+
+
+def test_postgres_reconciliation_route_persists_phase_and_manual_review_events(monkeypatch):
+    """Expired-lease reconciliation records both phases and the manual-review transition."""
+    from types import SimpleNamespace
+
+    _intent_id, request_id = _seed_intents(count=1, initial_state="executing")[0]
+    batch = _SEEDED_BATCHES[-1]
+    approver_id = UUID(batch["approver_id"])
+    policy = SimpleNamespace(
+        version="synthetic-c3-policy",
+        legal_validation_reference="synthetic-legal",
+    )
+    decision = SimpleNamespace(
+        allowed=True,
+        policy_version="cargo-deletion-v1",
+        decision_code="deletion_allowed",
+        reason_codes=(),
+    )
+    target = SimpleNamespace(
+        provider="s3_compatible_unversioned",
+        endpoint_fingerprint="a" * 64,
+        bucket="synthetic-c3-bucket",
+        region="synthetic-region",
+    )
+
+    monkeypatch.setattr(routes.settings, "cargo_evidence_deletion_enabled", True)
+    monkeypatch.setattr(routes, "require_csrf", lambda *args, **kwargs: None)
+    monkeypatch.setattr(routes, "_allowed", lambda *args, **kwargs: True)
+    monkeypatch.setattr(routes, "_active_hold", lambda *args, **kwargs: None)
+    monkeypatch.setattr(routes, "deletion_governance_blockers", lambda *args, **kwargs: ())
+    monkeypatch.setattr(routes, "_active_policy", lambda *args, **kwargs: policy)
+    monkeypatch.setattr(routes, "build_deletion_facts", lambda *args, **kwargs: object())
+    monkeypatch.setattr(routes, "evaluate_deletion", lambda *args, **kwargs: decision)
+    monkeypatch.setattr(routes, "prepare_cargo_delivery_delete_target", lambda **kwargs: target)
+    monkeypatch.setattr(routes, "cargo_delete_target_matches_intent", lambda **kwargs: True)
+    monkeypatch.setattr(
+        routes, "reconcile_cargo_delivery_delete",
+        lambda **kwargs: SimpleNamespace(
+            outcome="not_deleted", request_id=None, error_code="synthetic-provider-present",
+        ),
+    )
+
+    with SessionLocal() as db:
+        result = routes.approve_and_execute_evidence_deletion(
+            UUID(request_id),
+            routes.EvidenceDeletionApproval(confirmation="approve"),
+            SimpleNamespace(),
+            SimpleNamespace(user=SimpleNamespace(id=approver_id)),
+            db,
+        )
+    assert result["status"] == "manual_review"
+
+    with SessionLocal() as db:
+        rows = db.scalars(select(AuditEvent).where(
+            AuditEvent.correlation_id == request_id,
+            AuditEvent.resource_type == "cargo_delivery_evidence_deletion_request",
+            AuditEvent.resource_id == request_id,
+        )).all()
+    by_type = {row.event_type: row for row in rows}
+    assert "cargo.delivery_evidence.deletion_reconciliation_started" in by_type
+    assert "cargo.delivery_evidence.deletion_reconciliation_completed" in by_type
+    assert "cargo.delivery_evidence.deletion_manual_review_entered" in by_type
+    assert by_type["cargo.delivery_evidence.deletion_reconciliation_completed"].outcome == "not_deleted"
+    assert by_type["cargo.delivery_evidence.deletion_manual_review_entered"].reason_code == "reconciliation_outcome_ambiguous"
+
+
+def test_postgres_cancelled_deletion_intent_persists_cancellation_event(monkeypatch):
+    """A fresh final-boundary policy failure records the existing cancellation transition."""
+    from types import SimpleNamespace
+
+    _intent_id, request_id = _seed_intents(count=1)[0]
+    batch = _SEEDED_BATCHES[-1]
+    approver_id = UUID(batch["approver_id"])
+    policy = SimpleNamespace(
+        version="synthetic-c3-policy",
+        legal_validation_reference="synthetic-legal",
+    )
+    decision = SimpleNamespace(
+        allowed=True,
+        policy_version="cargo-deletion-v1",
+        decision_code="deletion_allowed",
+        reason_codes=(),
+    )
+    target = SimpleNamespace(
+        provider="s3_compatible_unversioned",
+        endpoint_fingerprint="a" * 64,
+        bucket="synthetic-c3-bucket",
+        region="synthetic-region",
+    )
+    policies = iter((policy, None))
+
+    monkeypatch.setattr(routes.settings, "cargo_evidence_deletion_enabled", True)
+    monkeypatch.setattr(routes, "require_csrf", lambda *args, **kwargs: None)
+    monkeypatch.setattr(routes, "_allowed", lambda *args, **kwargs: True)
+    monkeypatch.setattr(routes, "_active_hold", lambda *args, **kwargs: None)
+    monkeypatch.setattr(routes, "deletion_governance_blockers", lambda *args, **kwargs: ())
+    monkeypatch.setattr(routes, "_active_policy", lambda *args, **kwargs: next(policies))
+    monkeypatch.setattr(routes, "build_deletion_facts", lambda *args, **kwargs: object())
+    monkeypatch.setattr(routes, "evaluate_deletion", lambda *args, **kwargs: decision)
+    monkeypatch.setattr(routes, "prepare_cargo_delivery_delete_target", lambda **kwargs: target)
+    monkeypatch.setattr(routes, "cargo_delete_target_matches_intent", lambda **kwargs: True)
+
+    with SessionLocal() as db, pytest.raises(HTTPException) as error:
+        routes.approve_and_execute_evidence_deletion(
+            UUID(request_id),
+            routes.EvidenceDeletionApproval(confirmation="approve"),
+            SimpleNamespace(),
+            SimpleNamespace(user=SimpleNamespace(id=approver_id)),
+            db,
+        )
+    assert error.value.status_code == 409
+
+    with SessionLocal() as db:
+        event_row = db.scalar(select(AuditEvent).where(
+            AuditEvent.event_type == "cargo.delivery_evidence.deletion_cancelled",
+            AuditEvent.correlation_id == request_id,
+            AuditEvent.resource_type == "cargo_delivery_evidence_deletion_request",
+            AuditEvent.resource_id == request_id,
+        ))
+    assert event_row is not None
+    assert event_row.outcome == "cancelled"
+    assert event_row.reason_code == "fresh_policy_or_primary_copy_validation_failed"
+
+
+def test_postgres_deletion_audit_history_is_read_only_correlated_and_redacted():
+    from app.domains.cargo.deletion_audit_history import build_deletion_audit_history
+
+    _intent_id, request_id = _seed_intents(count=1)[0]
+    batch = _SEEDED_BATCHES[-1]
+    evidence_id = batch["evidence_ids"][0]
+    requester_id = UUID(batch["user_ids"][0])
+    organization_id = UUID(batch["organization_id"])
+    observed_at = datetime.now(UTC)
+
+    # A second request for the same evidence makes unkeyed legacy evidence events ambiguous.
+    with SessionLocal() as db:
+        second_request = CargoDeliveryEvidenceDeletionRequest(
+            evidence_id=UUID(evidence_id),
+            requested_by=requester_id,
+            reason="Synthetic second request",
+            status="requested",
+        )
+        db.add(second_request)
+        db.flush()
+        batch["request_ids"].append(str(second_request.id))
+        db.add_all([
+            AuditEvent(
+                event_type="cargo.delivery_evidence.deletion_verified",
+                occurred_at=observed_at - timedelta(minutes=3),
+                actor_type="staff",
+                actor_id="raw-actor-identifier",
+                actor_role_snapshot="cargo_manager",
+                organization_id=organization_id,
+                resource_type="cargo_delivery_evidence_deletion_request",
+                resource_id=request_id,
+                action="deletion_verified",
+                outcome="success",
+                reason_code="user supplied private text",
+                request_id="raw-http-request-id",
+                correlation_id=request_id,
+                metadata_redacted={
+                    "nested": [{"token": "must-not-escape", "object_key": "private"}],
+                    "copy_reconciliation_status": "verified",
+                },
+            ),
+            AuditEvent(
+                event_type="cargo.delivery_evidence.deletion_intent_prepared",
+                occurred_at=observed_at - timedelta(minutes=2),
+                actor_type="staff",
+                actor_id="raw-actor-identifier",
+                actor_role_snapshot="cargo_manager",
+                organization_id=organization_id,
+                resource_type="cargo_delivery_evidence",
+                resource_id=evidence_id,
+                action="deletion_intent_prepared",
+                outcome="success",
+                reason_code="unapproved free-form reason",
+                request_id="unrelated-http-request-id",
+                correlation_id=None,
+                metadata_redacted={
+                    "operation_key": f"cargo-evidence-delete:v1:{request_id}",
+                    "object_key": "must-not-escape",
+                },
+            ),
+            AuditEvent(
+                event_type="cargo.delivery_evidence.deletion_requested",
+                occurred_at=observed_at - timedelta(minutes=1),
+                actor_type="staff",
+                actor_id="raw-actor-identifier",
+                actor_role_snapshot="cargo_manager",
+                organization_id=organization_id,
+                resource_type="cargo_delivery_evidence",
+                resource_id=evidence_id,
+                action="deletion_requested",
+                outcome="success",
+                reason_code="raw user request reason",
+                request_id=None,
+                correlation_id=None,
+                metadata_redacted={"evidence_id": evidence_id},
+            ),
+            AuditEvent(
+                event_type="cargo.delivery_evidence.unreviewed_event",
+                occurred_at=observed_at,
+                actor_type="staff",
+                actor_id="raw-actor-identifier",
+                organization_id=organization_id,
+                resource_type="cargo_delivery_evidence",
+                resource_id=evidence_id,
+                action="unreviewed_event",
+                outcome="success",
+            ),
+        ])
+        db.commit()
+
+    engine = SessionLocal.kw["bind"]
+    statements = []
+
+    def capture_sql(_conn, _cursor, statement, _parameters, _context, _executemany):
+        statements.append(statement.lstrip().split(None, 1)[0].upper())
+
+    event.listen(engine, "before_cursor_execute", capture_sql)
+    try:
+        with SessionLocal() as db:
+            history = build_deletion_audit_history(
+                db,
+                deletion_request_id=UUID(request_id),
+                observed_at=observed_at,
+                window_days=30,
+                max_events=20,
+            )
+    finally:
+        event.remove(engine, "before_cursor_execute", capture_sql)
+
+    assert statements and set(statements) == {"SELECT"}, statements
+    assert history["candidate_source_event_count"] == 3
+    assert history["returned_event_count"] == 3
+    by_type = {row["event_type"]: row for row in history["events"]}
+    assert by_type["cargo.delivery_evidence.deletion_verified"]["correlation_status"] == "exact"
+    assert by_type["cargo.delivery_evidence.deletion_intent_prepared"]["correlation_status"] == "legacy_exact"
+    assert by_type["cargo.delivery_evidence.deletion_requested"]["correlation_status"] == "ambiguous"
+    assert history["history_completeness"] == "incomplete"
+    assert history["zero_rows_proves_no_activity"] is False
+    assert history["producer_coverage"]["deletion_verified"] == "verified"
+    assert history["producer_coverage"]["deletion_requested"] == "unverified"
+
+    serialized = repr(history)
+    for secret in (
+        "raw-actor-identifier",
+        "raw-http-request-id",
+        "unrelated-http-request-id",
+        "must-not-escape",
+        "user supplied private text",
+        evidence_id,
+        request_id,
+    ):
+        assert secret not in serialized
+    assert all("metadata" not in row for row in history["events"])
+    assert all(row["reason_code"] is None for row in history["events"])
+
+
+def test_postgres_deletion_audit_history_enforces_time_window_and_hard_event_cap():
+    from app.domains.cargo.deletion_audit_history import (
+        MAX_HISTORY_EVENTS,
+        build_deletion_audit_history,
+    )
+
+    _intent_id, request_id = _seed_intents(count=1)[0]
+    batch = _SEEDED_BATCHES[-1]
+    organization_id = UUID(batch["organization_id"])
+    observed_at = datetime.now(UTC)
+    event_ids = [
+        UUID(int=910001), UUID(int=910002), UUID(int=910003), UUID(int=910004),
+    ]
+    event_ages = (timedelta(days=2), timedelta(hours=3), timedelta(hours=2), timedelta(hours=1))
+
+    with SessionLocal() as db:
+        for event_id, age in zip(event_ids, event_ages, strict=True):
+            db.add(AuditEvent(
+                id=event_id,
+                event_type="cargo.delivery_evidence.deletion_verified",
+                occurred_at=observed_at - age,
+                actor_type="staff",
+                actor_id="private-actor",
+                organization_id=organization_id,
+                resource_type="cargo_delivery_evidence_deletion_request",
+                resource_id=request_id,
+                action="deletion_verified",
+                outcome="success",
+                correlation_id=request_id,
+            ))
+        db.commit()
+
+    with SessionLocal() as db:
+        history = build_deletion_audit_history(
+            db,
+            deletion_request_id=UUID(request_id),
+            observed_at=observed_at,
+            window_days=1,
+            max_events=2,
+        )
+
+    assert history["candidate_source_event_count"] == 3
+    assert history["returned_event_count"] == 2
+    assert history["truncated"] is True
+    assert MAX_HISTORY_EVENTS == 200
+    with SessionLocal() as db, pytest.raises(ValueError):
+        build_deletion_audit_history(
+            db, deletion_request_id=UUID(request_id),
+            observed_at=observed_at, max_events=MAX_HISTORY_EVENTS + 1,
+        )
+
+@pytest.mark.parametrize(
+    ("action", "outcome"),
+    [
+        ("deletion_requested", "success"),
+        ("deletion_decision_denied", "denied"),
+        ("deletion_intent_prepared", "success"),
+        ("deletion_recovery_required", "blocked"),
+        ("deletion_completed", "success"),
+    ],
+)
+def test_postgres_legacy_deletion_audit_helper_persists_each_event_type(action, outcome):
+    """Verify each existing evidence-scoped legacy event is committed to PostgreSQL."""
+    from types import SimpleNamespace
+
+    evidence_id = uuid4()
+    dispatch_id = uuid4()
+    organization_id = uuid4()
+    actor_id = uuid4()
+    context = SimpleNamespace(user=SimpleNamespace(id=actor_id))
+    evidence = SimpleNamespace(
+        id=evidence_id,
+        dispatch_id=dispatch_id,
+        carrier_organization_id=organization_id,
+    )
+    metadata_extra = {}
+    if action in {"deletion_intent_prepared", "deletion_recovery_required"}:
+        metadata_extra["operation_key"] = f"cargo-evidence-delete:v1:{uuid4()}"
+
+    with SessionLocal() as db:
+        routes._audit(
+            db,
+            context=context,
+            evidence=evidence,
+            action=action,
+            outcome=outcome,
+            reason="synthetic legacy PostgreSQL persistence verification",
+            metadata_extra=metadata_extra,
+        )
+        db.commit()
+
+    event_type = f"cargo.delivery_evidence.{action}"
+    with SessionLocal() as db:
+        persisted = db.scalar(
+            select(AuditEvent).where(
+                AuditEvent.event_type == event_type,
+                AuditEvent.resource_type == "cargo_delivery_evidence",
+                AuditEvent.resource_id == str(evidence_id),
+            )
+        )
+
+    assert persisted is not None
+    assert persisted.event_type == event_type
+    assert persisted.action == action
+    assert persisted.outcome == outcome
+    assert persisted.actor_type == "staff"
+    assert persisted.actor_id == str(actor_id)
+    assert persisted.organization_id == organization_id
+    assert persisted.reason_code == "synthetic legacy PostgreSQL persistence verification"
+    assert persisted.metadata_redacted["evidence_id"] == str(evidence_id)
+    assert persisted.metadata_redacted["dispatch_id"] == str(dispatch_id)
+    if metadata_extra:
+        assert persisted.metadata_redacted["operation_key"] == metadata_extra["operation_key"]
+
+
+def _fetch_legacy_route_event(action: str, evidence_id: UUID) -> AuditEvent | None:
+    with SessionLocal() as db:
+        return db.scalar(select(AuditEvent).where(
+            AuditEvent.event_type == f"cargo.delivery_evidence.{action}",
+            AuditEvent.resource_type == "cargo_delivery_evidence",
+            AuditEvent.resource_id == str(evidence_id),
+        ).order_by(AuditEvent.occurred_at.desc(), AuditEvent.id.desc()))
+
+
+def test_postgres_request_deletion_route_persists_legacy_requested_event(monkeypatch):
+    """The real request route commits the legacy evidence-scoped requested event."""
+    from types import SimpleNamespace
+
+    _intent_id, _request_id = _seed_intents(count=1)[0]
+    batch = _SEEDED_BATCHES[-1]
+    evidence_id = UUID(batch["evidence_ids"][0])
+    actor_id = UUID(batch["approver_id"])
+
+    monkeypatch.setattr(routes.settings, "cargo_evidence_deletion_enabled", True)
+    monkeypatch.setattr(routes, "require_csrf", lambda *args, **kwargs: None)
+    monkeypatch.setattr(routes, "_allowed", lambda *args, **kwargs: True)
+    monkeypatch.setattr(routes, "_active_hold", lambda *args, **kwargs: None)
+    monkeypatch.setattr(routes, "deletion_governance_blockers", lambda *args, **kwargs: ())
+    monkeypatch.setattr(
+        routes, "_active_policy",
+        lambda *args, **kwargs: SimpleNamespace(version="synthetic-c3-policy"),
+    )
+
+    with SessionLocal() as db:
+        result = routes.request_evidence_deletion(
+            evidence_id,
+            routes.EvidenceDeletionRequestCreate(
+                reason="Synthetic route-level legacy audit persistence test",
+            ),
+            SimpleNamespace(),
+            SimpleNamespace(user=SimpleNamespace(id=actor_id)),
+            db,
+        )
+    batch["request_ids"].append(result["deletion_request_id"])
+
+    assert result["status"] == "requested"
+    event_row = _fetch_legacy_route_event("deletion_requested", evidence_id)
+    assert event_row is not None
+    assert event_row.outcome == "success"
+    assert event_row.actor_id == str(actor_id)
+    assert event_row.organization_id == UUID(batch["organization_id"])
+    assert event_row.reason_code == "Synthetic route-level legacy audit persistence test"
+    assert event_row.metadata_redacted["evidence_id"] == str(evidence_id)
+
+
+def test_postgres_approval_denial_route_persists_legacy_denied_event(monkeypatch):
+    """The real approval route persists the legacy decision-denied branch."""
+    from types import SimpleNamespace
+
+    _intent_id, request_id = _seed_intents(count=1)[0]
+    batch = _SEEDED_BATCHES[-1]
+    evidence_id = UUID(batch["evidence_ids"][0])
+    actor_id = UUID(batch["approver_id"])
+    policy = SimpleNamespace(version="synthetic-c3-policy")
+    decision = SimpleNamespace(
+        allowed=False,
+        policy_version="cargo-deletion-v1",
+        decision_code="fresh_deletion_decision_blocked",
+        reason_codes=("synthetic_policy_block",),
+    )
+
+    monkeypatch.setattr(routes.settings, "cargo_evidence_deletion_enabled", True)
+    monkeypatch.setattr(routes, "require_csrf", lambda *args, **kwargs: None)
+    monkeypatch.setattr(routes, "_allowed", lambda *args, **kwargs: True)
+    monkeypatch.setattr(routes, "_active_hold", lambda *args, **kwargs: None)
+    monkeypatch.setattr(routes, "deletion_governance_blockers", lambda *args, **kwargs: ())
+    monkeypatch.setattr(routes, "_active_policy", lambda *args, **kwargs: policy)
+    monkeypatch.setattr(routes, "build_deletion_facts", lambda *args, **kwargs: object())
+    monkeypatch.setattr(routes, "evaluate_deletion", lambda *args, **kwargs: decision)
+
+    with SessionLocal() as db, pytest.raises(HTTPException) as error:
+        routes.approve_and_execute_evidence_deletion(
+            UUID(request_id),
+            routes.EvidenceDeletionApproval(confirmation="approve"),
+            SimpleNamespace(),
+            SimpleNamespace(user=SimpleNamespace(id=actor_id)),
+            db,
+        )
+
+    assert error.value.status_code == 409
+    event_row = _fetch_legacy_route_event("deletion_decision_denied", evidence_id)
+    assert event_row is not None
+    assert event_row.outcome == "denied"
+    assert event_row.actor_id == str(actor_id)
+    assert event_row.reason_code == "fresh_deletion_decision_blocked"
+    assert event_row.metadata_redacted["decision_code"] == "fresh_deletion_decision_blocked"
+
+
+def test_postgres_approval_route_persists_legacy_intent_prepared_event(monkeypatch):
+    """The real approval route persists intent-prepared after creating its intent."""
+    from types import SimpleNamespace
+
+    old_intent_id, request_id = _seed_intents(count=1)[0]
+    batch = _SEEDED_BATCHES[-1]
+    evidence_id = UUID(batch["evidence_ids"][0])
+    actor_id = UUID(batch["approver_id"])
+    policy = SimpleNamespace(
+        version="synthetic-c3-policy",
+        legal_validation_reference="synthetic-legal",
+    )
+    decision = SimpleNamespace(
+        allowed=True,
+        policy_version="cargo-deletion-v1",
+        decision_code="deletion_allowed",
+        reason_codes=(),
+    )
+    target = SimpleNamespace(
+        provider="s3_compatible_unversioned",
+        endpoint_fingerprint="a" * 64,
+        bucket="synthetic-c3-bucket",
+        region="synthetic-region",
+    )
+
+    with SessionLocal() as db:
+        old_intent = db.get(CargoDeliveryEvidenceDeletionIntent, UUID(old_intent_id))
+        assert old_intent is not None
+        db.delete(old_intent)
+        db.commit()
+
+    monkeypatch.setattr(routes.settings, "cargo_evidence_deletion_enabled", True)
+    monkeypatch.setattr(routes, "require_csrf", lambda *args, **kwargs: None)
+    monkeypatch.setattr(routes, "_allowed", lambda *args, **kwargs: True)
+    monkeypatch.setattr(routes, "_active_hold", lambda *args, **kwargs: None)
+    monkeypatch.setattr(routes, "deletion_governance_blockers", lambda *args, **kwargs: ())
+    monkeypatch.setattr(routes, "_active_policy", lambda *args, **kwargs: policy)
+    monkeypatch.setattr(routes, "build_deletion_facts", lambda *args, **kwargs: object())
+    monkeypatch.setattr(routes, "evaluate_deletion", lambda *args, **kwargs: decision)
+    monkeypatch.setattr(routes, "prepare_cargo_delivery_delete_target", lambda **kwargs: target)
+    monkeypatch.setattr(routes, "cargo_delete_target_matches_intent", lambda **kwargs: True)
+    monkeypatch.setattr(
+        routes, "execute_cargo_delivery_delete",
+        lambda **kwargs: SimpleNamespace(
+            outcome="deleted", request_id="synthetic-provider-request", version_id=None,
+        ),
+    )
+    monkeypatch.setattr(
+        routes, "reconcile_cargo_delivery_delete",
+        lambda **kwargs: pytest.fail("A confirmed synthetic deletion must not reconcile."),
+    )
+
+    with SessionLocal() as db:
+        result = routes.approve_and_execute_evidence_deletion(
+            UUID(request_id),
+            routes.EvidenceDeletionApproval(confirmation="approve"),
+            SimpleNamespace(),
+            SimpleNamespace(user=SimpleNamespace(id=actor_id)),
+            db,
+        )
+    assert result["status"] == "completed"
+
+    with SessionLocal() as db:
+        created_intent = db.scalar(select(CargoDeliveryEvidenceDeletionIntent).where(
+            CargoDeliveryEvidenceDeletionIntent.deletion_request_id == UUID(request_id),
+        ))
+        assert created_intent is not None
+        batch["intent_ids"].append(str(created_intent.id))
+
+    event_row = _fetch_legacy_route_event("deletion_intent_prepared", evidence_id)
+    assert event_row is not None
+    assert event_row.outcome == "success"
+    assert event_row.actor_id == str(actor_id)
+    assert event_row.metadata_redacted["operation_key"] == (
+        f"cargo-evidence-delete:v1:{request_id}"
+    )
+
+
+def test_postgres_approval_recovery_route_persists_legacy_recovery_required_event(monkeypatch):
+    """The real approval route persists the legacy recovery-required safety branch."""
+    from types import SimpleNamespace
+
+    _intent_id, request_id = _seed_intents(count=1)[0]
+    batch = _SEEDED_BATCHES[-1]
+    evidence_id = UUID(batch["evidence_ids"][0])
+    actor_id = UUID(batch["approver_id"])
+    policy = SimpleNamespace(version="synthetic-c3-policy")
+    decision = SimpleNamespace(
+        allowed=True,
+        policy_version="cargo-deletion-v1",
+        decision_code="deletion_allowed",
+        reason_codes=(),
+    )
+    target = SimpleNamespace(
+        provider="s3_compatible_unversioned",
+        endpoint_fingerprint="a" * 64,
+        bucket="synthetic-c3-bucket",
+        region="synthetic-region",
+    )
+
+    monkeypatch.setattr(routes.settings, "cargo_evidence_deletion_enabled", True)
+    monkeypatch.setattr(routes, "require_csrf", lambda *args, **kwargs: None)
+    monkeypatch.setattr(routes, "_allowed", lambda *args, **kwargs: True)
+    monkeypatch.setattr(routes, "_active_hold", lambda *args, **kwargs: None)
+    monkeypatch.setattr(routes, "deletion_governance_blockers", lambda *args, **kwargs: ())
+    monkeypatch.setattr(routes, "_active_policy", lambda *args, **kwargs: policy)
+    monkeypatch.setattr(routes, "build_deletion_facts", lambda *args, **kwargs: object())
+    monkeypatch.setattr(routes, "evaluate_deletion", lambda *args, **kwargs: decision)
+    monkeypatch.setattr(routes, "prepare_cargo_delivery_delete_target", lambda **kwargs: target)
+    monkeypatch.setattr(routes, "cargo_delete_target_matches_intent", lambda **kwargs: False)
+    monkeypatch.setattr(
+        routes, "execute_cargo_delivery_delete",
+        lambda **kwargs: pytest.fail("A mismatched target must never reach the provider."),
+    )
+
+    with SessionLocal() as db:
+        result = routes.approve_and_execute_evidence_deletion(
+            UUID(request_id),
+            routes.EvidenceDeletionApproval(confirmation="approve"),
+            SimpleNamespace(),
+            SimpleNamespace(user=SimpleNamespace(id=actor_id)),
+            db,
+        )
+
+    assert result["status"] == "manual_review"
+    event_row = _fetch_legacy_route_event("deletion_recovery_required", evidence_id)
+    assert event_row is not None
+    assert event_row.outcome == "blocked"
+    assert event_row.actor_id == str(actor_id)
+    assert event_row.reason_code == "storage_target_mismatch"
+
+
+def test_postgres_approval_completion_route_persists_legacy_completed_event(monkeypatch):
+    """The real approval route persists the legacy completed event after finalization."""
+    from types import SimpleNamespace
+
+    _intent_id, request_id = _seed_intents(count=1)[0]
+    batch = _SEEDED_BATCHES[-1]
+    evidence_id = UUID(batch["evidence_ids"][0])
+    actor_id = UUID(batch["approver_id"])
+    policy = SimpleNamespace(
+        version="synthetic-c3-policy",
+        legal_validation_reference="synthetic-legal",
+    )
+    decision = SimpleNamespace(
+        allowed=True,
+        policy_version="cargo-deletion-v1",
+        decision_code="deletion_allowed",
+        reason_codes=(),
+    )
+    target = SimpleNamespace(
+        provider="s3_compatible_unversioned",
+        endpoint_fingerprint="a" * 64,
+        bucket="synthetic-c3-bucket",
+        region="synthetic-region",
+    )
+
+    monkeypatch.setattr(routes.settings, "cargo_evidence_deletion_enabled", True)
+    monkeypatch.setattr(routes, "require_csrf", lambda *args, **kwargs: None)
+    monkeypatch.setattr(routes, "_allowed", lambda *args, **kwargs: True)
+    monkeypatch.setattr(routes, "_active_hold", lambda *args, **kwargs: None)
+    monkeypatch.setattr(routes, "deletion_governance_blockers", lambda *args, **kwargs: ())
+    monkeypatch.setattr(routes, "_active_policy", lambda *args, **kwargs: policy)
+    monkeypatch.setattr(routes, "build_deletion_facts", lambda *args, **kwargs: object())
+    monkeypatch.setattr(routes, "evaluate_deletion", lambda *args, **kwargs: decision)
+    monkeypatch.setattr(routes, "prepare_cargo_delivery_delete_target", lambda **kwargs: target)
+    monkeypatch.setattr(routes, "cargo_delete_target_matches_intent", lambda **kwargs: True)
+    monkeypatch.setattr(
+        routes, "execute_cargo_delivery_delete",
+        lambda **kwargs: SimpleNamespace(
+            outcome="deleted", request_id="synthetic-provider-request", version_id=None,
+        ),
+    )
+    monkeypatch.setattr(
+        routes, "reconcile_cargo_delivery_delete",
+        lambda **kwargs: pytest.fail("A confirmed synthetic deletion must not reconcile."),
+    )
+
+    with SessionLocal() as db:
+        result = routes.approve_and_execute_evidence_deletion(
+            UUID(request_id),
+            routes.EvidenceDeletionApproval(confirmation="approve"),
+            SimpleNamespace(),
+            SimpleNamespace(user=SimpleNamespace(id=actor_id)),
+            db,
+        )
+
+    assert result["status"] == "completed"
+    event_row = _fetch_legacy_route_event("deletion_completed", evidence_id)
+    assert event_row is not None
+    assert event_row.outcome == "success"
+    assert event_row.actor_id == str(actor_id)
+    assert event_row.reason_code is None
+    assert event_row.metadata_redacted["evidence_id"] == str(evidence_id)
