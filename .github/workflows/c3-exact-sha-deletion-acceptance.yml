@@ -25,8 +25,11 @@ on:
       - backend/app/routers/cargo_recovery_observability.py
       - backend/app/main.py
       - backend/tests/test_cargo_recovery_api.py
+      - backend/tests/test_cargo_recovery_role_grant.py
+      - backend/tests/test_migration_graph.py
       - backend/migrations/versions/0033_cargo_recovery_read_permission.py
       - backend/migrations/versions/0034_cargo_recovery_rate_limit.py
+      - backend/migrations/versions/0035_cargo_recovery_auditor_role.py
       - backend/migrations/versions/0031_cargo_deletion_execution_intents.py
       - backend/migrations/versions/0032_cargo_class_status.py
       - backend/tests/test_cargo_lifecycle_governance_findings.py
@@ -90,9 +93,9 @@ jobs:
         run: python -m pip install -e ".[dev]"
       - name: Validate O2 API migrations upgrade, downgrade and re-upgrade
         run: |
-          alembic upgrade 0034_cargo_recovery_rate
-          alembic downgrade 0033_cargo_recovery_read
-          alembic upgrade 0034_cargo_recovery_rate
+          alembic upgrade 0035_cargo_recovery_auditor_role
+          alembic downgrade 0034_cargo_recovery_rate
+          alembic upgrade 0035_cargo_recovery_auditor_role
       - name: Run focused C3 deletion and lifecycle regressions
         run: >-
           pytest -q
@@ -107,6 +110,10 @@ jobs:
           tests/test_cargo_lifecycle_governance_findings.py
           tests/test_model_registry_migration_coverage.py
           tests/test_cargo_recovery_api.py
+          tests/test_cargo_recovery_role_grant.py
+          tests/test_migration_graph.py
+          tests/test_cargo_recovery_role_grant.py
+          tests/test_migration_graph.py
           --junitxml=artifacts/c3-junit.xml
       - name: Run Ruff on changed worker and lifecycle test
         run: >-
@@ -127,6 +134,7 @@ jobs:
           app/main.py
           migrations/versions/0033_cargo_recovery_read_permission.py
           migrations/versions/0034_cargo_recovery_rate_limit.py
+          migrations/versions/0035_cargo_recovery_auditor_role.py
           tests/test_cargo_deletion_intents.py
           tests/test_postgres_cargo_deletion_concurrency.py
           tests/test_cargo_deletion_decision.py
