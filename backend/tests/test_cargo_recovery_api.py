@@ -132,7 +132,7 @@ def test_recovery_rate_limit_uses_atomic_hashed_user_org_endpoint_bucket():
     )
 
     expected_key = hashlib.sha256(
-        f"{user_id}:{organization_id}:snapshot".encode("utf-8")
+        f"{user_id}:{organization_id}:snapshot".encode()
     ).hexdigest()
     assert "ON CONFLICT" in db.statement
     assert db.params["scope_key"] == expected_key
@@ -250,7 +250,7 @@ def test_postgres_recovery_rate_limit_is_atomic_and_resets_window():
     user_id, organization_id = uuid4(), uuid4()
     endpoint = "integration-test"
     scope_key = hashlib.sha256(
-        f"{user_id}:{organization_id}:{endpoint}".encode("utf-8")
+        f"{user_id}:{organization_id}:{endpoint}".encode()
     ).hexdigest()
     now = datetime.now(UTC)
     db = SessionLocal()

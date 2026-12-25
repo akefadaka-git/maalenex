@@ -51,7 +51,7 @@ def enforce_recovery_rate_limit(
         observed = observed.replace(tzinfo=UTC)
     observed = observed.astimezone(UTC)
     scope_key = sha256(
-        f"{user_id}:{organization_id}:{endpoint}".encode("utf-8")
+        f"{user_id}:{organization_id}:{endpoint}".encode()
     ).hexdigest()
     cutoff = observed - timedelta(seconds=window_seconds)
     count, window_started_at = db.execute(
