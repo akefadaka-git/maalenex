@@ -60,3 +60,33 @@ def has_service_permission(
         )
     )
     return db.scalar(statement.limit(1)) is not None
+
+
+
+def has_organization_permission(
+    db: Session, *, user_id: UUID, organization_id: UUID, permission_code: str,
+) -> bool:
+    """Require an active user, approved organization, active membership and scoped grant."""
+    statement = (
+        select(Permission.id)
+        .join(RolePermission, RolePermission.permission_id == Permission.id)
+        .join(RoleAssignment, RoleAssignment.role_id == RolePermission.role_id)
+        .join(OrganizationMembership, and_(
+            OrganizationMembership.organization_id == RoleAssignment.organization_id,
+            OrganizationMembership.user_id == RoleAssignment.user_id,
+        ))
+        .join(Organization, Organization.id == OrganizationMembership.organization_id)
+        .join(User, User.id == OrganizationMembership.user_id)
+        .where(
+            RoleAssignment.user_id == user_id,
+            RoleAssignment.organization_id == organization_id,
+            RoleAssignment.revoked_at.is_(None),
+            OrganizationMembership.organization_id == organization_id,
+            OrganizationMembership.membership_status == "active",
+            OrganizationMembership.revoked_at.is_(None),
+            Organization.status == "approved",
+            User.status == "active",
+            Permission.code == permission_code,
+        )
+    )
+    return db.scalar(statement.limit(1)) is not None

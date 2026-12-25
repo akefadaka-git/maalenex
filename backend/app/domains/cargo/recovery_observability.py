@@ -3,6 +3,7 @@
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from typing import Any
+from uuid import UUID
 
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
@@ -100,6 +101,7 @@ def build_recovery_observability_snapshot(
     *,
     observed_at: datetime | None = None,
     finding_limit: int = 100,
+    organization_id: UUID | None = None,
 ) -> dict[str, Any]:
     """Build a bounded read-only C3 recovery snapshot from persisted records.
 
@@ -118,8 +120,24 @@ def build_recovery_observability_snapshot(
     Tombstone = CargoDeliveryEvidenceTombstone
     Certificate = CargoDeliveryEvidenceDestructionCertificate
 
+    # Tenant scoping follows the canonical deletion-request -> evidence relationship.
+    intent_scope = ()
+    request_scope = ()
+    if organization_id is not None:
+        tenant_intents = (
+            select(Intent.id)
+            .join(Request, Request.id == Intent.deletion_request_id)
+            .join(Evidence, Evidence.id == Request.evidence_id)
+            .where(Evidence.carrier_organization_id == organization_id)
+        )
+        tenant_evidence = select(Evidence.id).where(
+            Evidence.carrier_organization_id == organization_id
+        )
+        intent_scope = (Intent.id.in_(tenant_intents),)
+        request_scope = (Request.evidence_id.in_(tenant_evidence),)
+
     state_rows = db.execute(
-        select(Intent.state, func.count()).group_by(Intent.state)
+        select(Intent.state, func.count()).where(*intent_scope).group_by(Intent.state)
     ).all()
     state_counts = {state: 0 for state in RECOVERY_STATES}
     for state, count in state_rows:
@@ -127,7 +145,7 @@ def build_recovery_observability_snapshot(
             state_counts[state] = int(count)
 
     outcome_rows = db.execute(
-        select(Intent.storage_outcome, func.count()).group_by(Intent.storage_outcome)
+        select(Intent.storage_outcome, func.count()).where(*intent_scope).group_by(Intent.storage_outcome)
     ).all()
     outcome_counts = {outcome: 0 for outcome in STORAGE_OUTCOMES}
     for outcome, count in outcome_rows:
@@ -138,47 +156,52 @@ def build_recovery_observability_snapshot(
         func.coalesce(func.sum(Intent.attempt_count), 0),
         func.count(Intent.id).filter(Intent.attempt_count > 0),
         func.max(Intent.started_at),
-    )).one()
+    ).where(*intent_scope)).one()
 
     active_lease_count = _count(db, select(Intent.id).where(
         Intent.lease_owner.is_not(None),
         Intent.lease_expires_at > observed,
+        *intent_scope,
     ))
     expired_lease_count = _count(db, select(Intent.id).where(
         Intent.lease_owner.is_not(None),
         Intent.lease_expires_at.is_not(None),
         Intent.lease_expires_at <= observed,
+        *intent_scope,
     ))
     unexpected_lease_count = _count(db, select(Intent.id).where(
         Intent.state != "executing",
         Intent.lease_owner.is_not(None),
+        *intent_scope,
     ))
 
     pending_created_at = db.scalar(
         select(func.min(Request.created_at))
         .join(Intent, Intent.deletion_request_id == Request.id)
-        .where(Intent.state.not_in(TERMINAL_STATES))
+        .where(Intent.state.not_in(TERMINAL_STATES), *intent_scope, *request_scope)
     )
     unknown_updated_at = db.scalar(select(func.min(Intent.updated_at)).where(
         Intent.state == "outcome_unknown",
+        *intent_scope,
     ))
     # updated_at is refreshed on intent changes. It is a conservative lower-bound
     # proxy: later edits may reset it, but request creation cannot inflate state age.
     manual_review_updated_at = db.scalar(select(func.min(Intent.updated_at)).where(
         Intent.state == "manual_review",
+        *intent_scope,
     ))
 
-    reconciliation_count = _count(db, select(Intent.id).where(Intent.reconciled_at.is_not(None)))
+    reconciliation_count = _count(db, select(Intent.id).where(Intent.reconciled_at.is_not(None), *intent_scope))
     last_reconciled = db.execute(
         select(Intent.reconciled_at, Intent.state, Intent.storage_outcome)
-        .where(Intent.reconciled_at.is_not(None))
+        .where(Intent.reconciled_at.is_not(None), *intent_scope)
         .order_by(Intent.reconciled_at.desc())
         .limit(1)
     ).first()
 
     error_rows = db.execute(
         select(Intent.last_error_code, func.count())
-        .where(Intent.state == "manual_review")
+        .where(Intent.state == "manual_review", *intent_scope)
         .group_by(Intent.last_error_code)
     ).all()
     error_categories: dict[str, int] = {}
@@ -195,6 +218,7 @@ def build_recovery_observability_snapshot(
             Intent.state == "executing",
             Intent.lease_owner.is_not(None),
             Intent.lease_expires_at <= observed,
+            *intent_scope,
         ),
         code="C3-OBS-001",
         severity="warning",
@@ -208,6 +232,7 @@ def build_recovery_observability_snapshot(
         statement=select(Intent.id, Intent.updated_at).where(
             Intent.state == "outcome_unknown",
             Intent.updated_at <= observed - OUTCOME_UNKNOWN_AGE,
+            *intent_scope,
         ),
         code="C3-OBS-002",
         severity="warning",
@@ -221,6 +246,7 @@ def build_recovery_observability_snapshot(
         statement=select(Intent.id, Intent.updated_at).where(
             Intent.state == "manual_review",
             Intent.updated_at <= observed - MANUAL_REVIEW_AGE,
+            *intent_scope,
         ),
         code="C3-OBS-003",
         severity="warning",
@@ -233,7 +259,7 @@ def build_recovery_observability_snapshot(
         db,
         statement=select(Request.id, Request.created_at)
         .outerjoin(Tombstone, Tombstone.deletion_request_id == Request.id)
-        .where(Request.status == "completed", Tombstone.id.is_(None)),
+        .where(Request.status == "completed", Tombstone.id.is_(None), *request_scope),
         code="C3-OBS-004",
         severity="critical",
         observed_at=observed,
@@ -253,6 +279,7 @@ def build_recovery_observability_snapshot(
                 Certificate.verification_status != "verified",
                 Certificate.issued_at.is_(None),
             ),
+            *request_scope,
         ),
         code="C3-OBS-005",
         severity="critical",
@@ -265,7 +292,7 @@ def build_recovery_observability_snapshot(
         db,
         statement=select(Intent.id, Intent.updated_at)
         .join(Request, Request.id == Intent.deletion_request_id)
-        .where(Intent.state == "completed", Request.status != "completed"),
+        .where(Intent.state == "completed", Request.status != "completed", *intent_scope),
         code="C3-OBS-006",
         severity="critical",
         observed_at=observed,
@@ -279,6 +306,7 @@ def build_recovery_observability_snapshot(
             Intent.state == "manual_review",
             Intent.lease_owner.is_not(None),
             Intent.lease_expires_at > observed,
+            *intent_scope,
         ),
         code="C3-OBS-007",
         severity="warning",
@@ -313,7 +341,7 @@ def build_recovery_observability_snapshot(
         statement=select(Intent.id, Intent.updated_at)
         .join(Request, Request.id == Intent.deletion_request_id)
         .join(Evidence, Evidence.id == Request.evidence_id)
-        .where(evidence_conflict),
+        .where(evidence_conflict, *intent_scope),
         code="C3-OBS-008",
         severity="critical",
         observed_at=observed,
@@ -340,7 +368,7 @@ def build_recovery_observability_snapshot(
             and_(Request.status == "completed", Request.completed_at.is_(None)),
             and_(Intent.lease_owner.is_(None), Intent.lease_expires_at.is_not(None)),
             and_(Intent.lease_owner.is_not(None), Intent.lease_expires_at.is_(None)),
-        )),
+        ), *intent_scope),
         code="C3-OBS-009",
         severity="warning",
         observed_at=observed,

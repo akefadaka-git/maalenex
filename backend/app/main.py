@@ -10,6 +10,7 @@ from app.routers.cargo import router as cargo_router
 from app.routers.cargo_carrier_operations import router as cargo_carrier_operations_router
 from app.routers.cargo_dispatch import router as cargo_dispatch_router
 from app.routers.cargo_evidence_lifecycle import router as cargo_evidence_lifecycle_router
+from app.routers.cargo_recovery_observability import router as cargo_recovery_observability_router
 from app.routers.geo import public_router as geo_public_router
 from app.routers.geo import router as geo_router
 from app.routers.health import router as health_router
@@ -54,6 +55,7 @@ app.include_router(cargo_router, prefix=settings.api_prefix)
 app.include_router(cargo_dispatch_router, prefix=settings.api_prefix)
 app.include_router(cargo_carrier_operations_router, prefix=settings.api_prefix)
 app.include_router(cargo_evidence_lifecycle_router, prefix=settings.api_prefix)
+app.include_router(cargo_recovery_observability_router, prefix=settings.api_prefix)
 app.include_router(auth_router, prefix=settings.api_prefix)
 app.include_router(admin_router, prefix=settings.api_prefix)
 app.include_router(bookings_router, prefix=settings.api_prefix)
