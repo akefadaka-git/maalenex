@@ -197,6 +197,8 @@ def build_deletion_audit_history(
         AuditEvent.occurred_at <= observed,
         identity_filter,
     )
+    if organization_id is not None:
+        filters = (*filters, AuditEvent.organization_id == organization_id)
     total_count = int(db.scalar(
         select(func.count(AuditEvent.id)).where(*filters)
     ) or 0)

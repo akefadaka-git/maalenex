@@ -31,8 +31,18 @@ class _Result:
         return None
 
 
+class _RequestResult(_Result):
+    def __init__(self, row):
+        self.row = row
+
+    def one_or_none(self):
+        return self.row
+
+
 class _RecordingDB:
-    def __init__(self):
+    def __init__(self, request_row=None):
+        self.request_row = request_row
+        self.execute_calls = 0
         self.statements = []
 
     def scalar(self, statement):
@@ -42,6 +52,9 @@ class _RecordingDB:
 
     def execute(self, statement):
         self.statements.append(str(statement))
+        self.execute_calls += 1
+        if self.execute_calls == 1 and self.request_row is not None:
+            return _RequestResult(self.request_row)
         return _Result()
 
 
@@ -63,6 +76,20 @@ def test_deletion_history_lookup_is_tenant_scoped_before_returning_request():
         )
     assert len(db.statements) == 1
     assert "carrier_organization_id" in db.statements[0]
+
+
+def test_audit_event_queries_are_scoped_by_event_organization_id():
+    organization_id, request_id, evidence_id = uuid4(), uuid4(), uuid4()
+    db = _RecordingDB(
+        request_row=SimpleNamespace(id=request_id, evidence_id=evidence_id),
+    )
+    result = deletion_audit_history.build_deletion_audit_history(
+        db, deletion_request_id=request_id, organization_id=organization_id,
+    )
+    assert result["returned_event_count"] == 0
+    event_queries = [statement for statement in db.statements if "audit_events" in statement]
+    assert len(event_queries) == 2
+    assert all("audit_events.organization_id" in statement for statement in event_queries)
 
 
 def test_snapshot_route_denies_without_explicit_organization_permission(monkeypatch):
