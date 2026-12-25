@@ -139,7 +139,6 @@ def build_recovery_observability_snapshot(
     )).one()
 
     active_lease_count = _count(db, select(Intent.id).where(
-        Intent.state == "executing",
         Intent.lease_owner.is_not(None),
         Intent.lease_expires_at > observed,
     ))
@@ -177,7 +176,7 @@ def build_recovery_observability_snapshot(
 
     error_rows = db.execute(
         select(Intent.last_error_code, func.count())
-        .where(Intent.state == "manual_review", Intent.last_error_code.is_not(None))
+        .where(Intent.state == "manual_review")
         .group_by(Intent.last_error_code)
     ).all()
     error_categories: dict[str, int] = {}
@@ -323,7 +322,15 @@ def build_recovery_observability_snapshot(
         .where(or_(
             Request.id.is_(None),
             Evidence.id.is_(None),
-            and_(Intent.state == "executing", Intent.started_at.is_(None)),
+            and_(
+                Intent.state == "executing",
+                or_(
+                    Intent.started_at.is_(None),
+                    Intent.lease_owner.is_(None),
+                    Intent.lease_expires_at.is_(None),
+                ),
+            ),
+            and_(Request.status == "completed", Request.completed_at.is_(None)),
             and_(Intent.lease_owner.is_(None), Intent.lease_expires_at.is_not(None)),
             and_(Intent.lease_owner.is_not(None), Intent.lease_expires_at.is_(None)),
         )),

@@ -94,12 +94,14 @@ def test_postgres_recovery_observability_reports_existing_states_and_diagnostics
         state: 1 for state in RECOVERY_STATES
     }
     assert snapshot["summary"]["attempt_count_sum"] == len(RECOVERY_STATES)
+    assert snapshot["summary"]["active_lease_count"] == 1
     assert snapshot["summary"]["expired_lease_count"] == 1
     assert snapshot["summary"]["unexpected_retained_lease_count"] == 1
     assert snapshot["summary"]["manual_review_count"] == 1
     assert snapshot["aging"]["outcome_unknown_count"] == 1
     assert snapshot["reconciliation"]["separate_event_ledger_available"] is False
     assert snapshot["attempts"]["history_available"] is False
+    assert snapshot["manual_review_error_categories"]["unknown"] == 1
     assert {
         "C3-OBS-001", "C3-OBS-002", "C3-OBS-003", "C3-OBS-004",
         "C3-OBS-005", "C3-OBS-006", "C3-OBS-007", "C3-OBS-008",
