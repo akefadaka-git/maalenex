@@ -710,8 +710,8 @@ def test_postgres_concurrent_approval_endpoint_executes_one_synthetic_delete(mon
 
 def test_postgres_concurrent_dpo_suspension_cannot_cross_delete_boundary(monkeypatch):
     """A governance mutation racing the final storage boundary must serialize on evidence."""
-    from types import SimpleNamespace
     import time
+    from types import SimpleNamespace
 
     _intent_id, request_id = _seed_intents(count=1)[0]
     batch = _SEEDED_BATCHES[-1]
