@@ -1771,14 +1771,17 @@ def test_postgres_deletion_audit_history_enforces_time_window_and_hard_event_cap
     batch = _SEEDED_BATCHES[-1]
     organization_id = UUID(batch["organization_id"])
     observed_at = datetime.now(UTC)
-    event_ids = [UUID(int=910001), UUID(int=910002), UUID(int=910003)]
+    event_ids = [
+        UUID(int=910001), UUID(int=910002), UUID(int=910003), UUID(int=910004),
+    ]
+    event_ages = (timedelta(days=2), timedelta(hours=3), timedelta(hours=2), timedelta(hours=1))
 
     with SessionLocal() as db:
-        for index, event_id in enumerate(event_ids):
+        for event_id, age in zip(event_ids, event_ages, strict=True):
             db.add(AuditEvent(
                 id=event_id,
                 event_type="cargo.delivery_evidence.deletion_verified",
-                occurred_at=observed_at - timedelta(days=2 if index == 0 else 1),
+                occurred_at=observed_at - age,
                 actor_type="staff",
                 actor_id="private-actor",
                 organization_id=organization_id,
@@ -1799,9 +1802,9 @@ def test_postgres_deletion_audit_history_enforces_time_window_and_hard_event_cap
             max_events=2,
         )
 
-    assert history["matching_source_event_count"] == 2
+    assert history["matching_source_event_count"] == 3
     assert history["returned_event_count"] == 2
-    assert history["truncated"] is False
+    assert history["truncated"] is True
     assert MAX_HISTORY_EVENTS == 200
     with SessionLocal() as db, pytest.raises(ValueError):
         build_deletion_audit_history(
