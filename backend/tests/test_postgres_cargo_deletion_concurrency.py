@@ -1604,15 +1604,14 @@ def test_postgres_cancelled_deletion_intent_persists_cancellation_event(monkeypa
     monkeypatch.setattr(routes, "prepare_cargo_delivery_delete_target", lambda **kwargs: target)
     monkeypatch.setattr(routes, "cargo_delete_target_matches_intent", lambda **kwargs: True)
 
-    with SessionLocal() as db:
-        with pytest.raises(HTTPException) as error:
-            routes.approve_and_execute_evidence_deletion(
-                UUID(request_id),
-                routes.EvidenceDeletionApproval(confirmation="approve"),
-                SimpleNamespace(),
-                SimpleNamespace(user=SimpleNamespace(id=approver_id)),
-                db,
-            )
+    with SessionLocal() as db, pytest.raises(HTTPException) as error:
+        routes.approve_and_execute_evidence_deletion(
+            UUID(request_id),
+            routes.EvidenceDeletionApproval(confirmation="approve"),
+            SimpleNamespace(),
+            SimpleNamespace(user=SimpleNamespace(id=approver_id)),
+            db,
+        )
     assert error.value.status_code == 409
 
     with SessionLocal() as db:
