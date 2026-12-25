@@ -26,7 +26,7 @@ O1 responsibilities are implemented as follows:
 4. Correlates canonical deletion-request resource pairs and exact legacy operation keys; unique-evidence legacy links are conservative, while multi-request evidence links are marked ambiguous. `request_id`, timestamp proximity, and actor identity are not used.
 5. Exposes only event type, derived action, normalized outcome, allowlisted reason code, occurrence time, bounded actor type/role, correlation status, and an opaque pseudonymous event reference. Raw IDs and all raw metadata are excluded.
 6. Preserve the distinction between current-state snapshots and append-only event history. Do not infer a complete history from current state or from an empty event query.
-7. Reports producer coverage per event contract. The eight Authorization A event types are verified by PostgreSQL persistence tests; legacy event types remain unverified or partial. Overall history completeness is therefore `incomplete`, and an empty result is not proof that no event occurred.
+7. Reports producer coverage per event contract. The eight Authorization A event types are verified by PostgreSQL persistence tests. All five legacy event types remain `unverified` because source call sites are not persisted-event proof. Overall history completeness is therefore `incomplete`, and an empty result is not proof that no event occurred.
 8. Uses SELECT-only SQL and bounded query behavior. PostgreSQL tests cover read-only statements, time bounds, result caps, canonical/legacy/ambiguous correlation, safe projection, and incomplete producer coverage.
 
 No schema migration, index migration, backfill, or audit mutation was introduced. Any future query-plan-driven index proposal remains separately gated.
