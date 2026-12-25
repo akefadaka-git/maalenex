@@ -1378,6 +1378,8 @@ def test_postgres_recovery_observability_flags_unverified_or_unissued_certificat
 
 def test_postgres_verification_route_persists_canonical_deletion_audit_event(monkeypatch):
     """The real verification route commits its event against the deletion request."""
+    from types import SimpleNamespace
+
     _intent_id, request_id = _seed_intents(count=1)[0]
     batch = _SEEDED_BATCHES[-1]
     approver_id = UUID(batch["approver_id"])
@@ -1476,6 +1478,11 @@ def test_postgres_approval_route_persists_approval_execution_and_provider_events
     assert result["status"] == "completed"
 
     with SessionLocal() as db:
+        created_intent = db.scalar(select(CargoDeliveryEvidenceDeletionIntent).where(
+            CargoDeliveryEvidenceDeletionIntent.deletion_request_id == UUID(request_id),
+        ))
+        assert created_intent is not None
+        batch["intent_ids"].append(str(created_intent.id))
         rows = db.scalars(select(AuditEvent).where(
             AuditEvent.correlation_id == request_id,
             AuditEvent.resource_type == "cargo_delivery_evidence_deletion_request",
