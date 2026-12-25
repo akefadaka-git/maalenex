@@ -57,6 +57,8 @@ def _age_seconds(observed_at: datetime, occurred_at: datetime | None) -> int | N
 
 def _safe_reference(value: Any) -> str:
     """Return a stable opaque correlation token, never a raw database identifier."""
+    # Deterministic pseudonymization, not anonymization: stable and correlatable.
+    # Consumers must treat this token as sensitive pseudonymous data.
     return sha256(str(value).encode("utf-8")).hexdigest()[:16]
 
 
@@ -78,11 +80,11 @@ def _append_findings(
 ) -> None:
     total = _count(db, statement)
     counts[code] = total
-    remaining = max(0, limit - len(findings))
-    if remaining == 0 or total == 0:
+    # Collect bounded candidates per diagnostic; global severity ordering is applied later.
+    if limit == 0 or total == 0:
         return
     timestamp_column = statement.selected_columns[1]
-    rows = db.execute(statement.order_by(timestamp_column.asc().nullsfirst()).limit(remaining)).all()
+    rows = db.execute(statement.order_by(timestamp_column.asc().nullsfirst()).limit(limit)).all()
     for reference, occurred_at in rows:
         findings.append({
             "code": code,
@@ -160,11 +162,11 @@ def build_recovery_observability_snapshot(
     unknown_updated_at = db.scalar(select(func.min(Intent.updated_at)).where(
         Intent.state == "outcome_unknown",
     ))
-    manual_review_created_at = db.scalar(
-        select(func.min(Request.created_at))
-        .join(Intent, Intent.deletion_request_id == Request.id)
-        .where(Intent.state == "manual_review")
-    )
+    # updated_at is refreshed on intent changes. It is a conservative lower-bound
+    # proxy: later edits may reset it, but request creation cannot inflate state age.
+    manual_review_updated_at = db.scalar(select(func.min(Intent.updated_at)).where(
+        Intent.state == "manual_review",
+    ))
 
     reconciliation_count = _count(db, select(Intent.id).where(Intent.reconciled_at.is_not(None)))
     last_reconciled = db.execute(
@@ -216,11 +218,9 @@ def build_recovery_observability_snapshot(
     )
     _append_findings(
         db,
-        statement=select(Intent.id, Request.created_at)
-        .join(Request, Request.id == Intent.deletion_request_id)
-        .where(
+        statement=select(Intent.id, Intent.updated_at).where(
             Intent.state == "manual_review",
-            Request.created_at <= observed - MANUAL_REVIEW_AGE,
+            Intent.updated_at <= observed - MANUAL_REVIEW_AGE,
         ),
         code="C3-OBS-003",
         severity="warning",
@@ -246,7 +246,14 @@ def build_recovery_observability_snapshot(
         statement=select(Request.id, Request.created_at)
         .join(Tombstone, Tombstone.deletion_request_id == Request.id)
         .outerjoin(Certificate, Certificate.tombstone_id == Tombstone.id)
-        .where(Request.status == "completed", Certificate.id.is_(None)),
+        .where(
+            Request.status == "completed",
+            or_(
+                Certificate.id.is_(None),
+                Certificate.verification_status != "verified",
+                Certificate.issued_at.is_(None),
+            ),
+        ),
         code="C3-OBS-005",
         severity="critical",
         observed_at=observed,
@@ -343,9 +350,26 @@ def build_recovery_observability_snapshot(
     )
 
     total_findings = sum(finding_counts.values())
+    severity_order = {"critical": 0, "warning": 1}
+    findings.sort(key=lambda finding: (
+        severity_order.get(finding["severity"], 2),
+        finding["age_seconds"] is None,
+        -(finding["age_seconds"] or 0),
+        finding["code"],
+        finding["reference"],
+    ))
+    findings = findings[:finding_limit]
     return {
         "observed_at": observed.isoformat(),
         "scope": "c3_recovery",
+        "reference_policy": {
+            "kind": "pseudonymized_correlation_token",
+            "algorithm": "unkeyed SHA-256 truncated to 16 hexadecimal characters (64 bits)",
+            "keyed": False,
+            "stable_across_snapshots": True,
+            "anonymization": False,
+            "handling": "Treat as sensitive pseudonymous data; do not use as metric labels or publish externally.",
+        },
         "summary": {
             "intent_counts_by_state": state_counts,
             "intent_count": sum(state_counts.values()),
@@ -367,7 +391,7 @@ def build_recovery_observability_snapshot(
             "oldest_pending_seconds": _age_seconds(observed, pending_created_at),
             "outcome_unknown_count": state_counts["outcome_unknown"],
             "oldest_outcome_unknown_seconds": _age_seconds(observed, unknown_updated_at),
-            "manual_review_oldest_seconds": _age_seconds(observed, manual_review_created_at),
+            "manual_review_oldest_seconds": _age_seconds(observed, manual_review_updated_at),
         },
         "provider_outcomes": outcome_counts,
         "attempts": {
