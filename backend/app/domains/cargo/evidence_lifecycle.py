@@ -51,7 +51,7 @@ class CargoDeliveryEvidence(Base):
     retention_policy_version: Mapped[str | None] = mapped_column(String(40))
     retention_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     retention_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    classification_status: Mapped[str] = mapped_column(String(24), nullable=False, default="unclassified", server_default="unclassified")
+    classification_status: Mapped[str] = mapped_column(String(48), nullable=False, default="unclassified", server_default="unclassified")
     retention_legal_review_reference: Mapped[str | None] = mapped_column(String(160))
     retention_classified_by: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("staff_users.id", ondelete="RESTRICT"))
     retention_classified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

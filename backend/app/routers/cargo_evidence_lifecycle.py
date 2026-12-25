@@ -165,6 +165,19 @@ def _active_hold(db: Session, evidence_id: UUID) -> CargoDeliveryEvidenceHold | 
     ).limit(1))
 
 
+def _restore_evidence_lifecycle_after_hold_release(db: Session, evidence: CargoDeliveryEvidence) -> None:
+    """Keep evidence held until every legal hold and DPO suspension is released."""
+    # Session.scalar() autoflushes the released_at change before this query.
+    if _active_hold(db, evidence.id) is not None:
+        evidence.lifecycle_state = "held"
+        return
+    evidence.lifecycle_state = (
+        "attached" if evidence.delivery_proof_id
+        else "verified" if evidence.verified_at is not None
+        else "pending"
+    )
+
+
 def _audit(db: Session, *, context: StaffContext, evidence: CargoDeliveryEvidence,
            action: str, outcome: str, reason: str | None = None,
            metadata_extra: dict | None = None) -> None:
@@ -650,16 +663,29 @@ def release_evidence_hold(
         raise HTTPException(status_code=404, detail="Active legal hold not found.")
     if hold.case_reference.startswith(DPO_SUSPENSION_PREFIX):
         raise HTTPException(status_code=409, detail="DPO suspensions must use the independently audited suspension-release endpoint.")
-    if hold.dpo_reviewed_at is None:
+    if hold.dpo_reviewed_at is None or hold.dpo_reviewed_by is None:
         raise HTTPException(status_code=409, detail="DPO oversight must be recorded before hold release.")
+    review_events = db.scalars(select(AuditEvent).where(
+        AuditEvent.event_type == "cargo.delivery_evidence.hold_dpo_reviewed",
+        AuditEvent.resource_id == str(evidence.id),
+        AuditEvent.actor_id == str(hold.dpo_reviewed_by),
+    ).order_by(AuditEvent.occurred_at.desc()).limit(50)).all()
+    latest_review = next(
+        (event for event in review_events
+         if (event.metadata_redacted or {}).get("hold_id") == str(hold.id)),
+        None,
+    )
+    if latest_review is None or (latest_review.metadata_redacted or {}).get("review_outcome") != "release_recommended":
+        raise HTTPException(status_code=409, detail="The recorded independent DPO review must explicitly recommend release.")
+    if context.user.id in {hold.issued_by, hold.dpo_reviewed_by}:
+        raise HTTPException(
+            status_code=409,
+            detail="Hold issuer, DPO reviewer and releaser must be three distinct people.",
+        )
     hold.released_by = context.user.id
     hold.released_at = datetime.now(UTC)
     hold.release_note = payload.note
-    evidence.lifecycle_state = (
-        "attached" if evidence.delivery_proof_id
-        else "verified" if evidence.verified_at is not None
-        else "pending"
-    )
+    _restore_evidence_lifecycle_after_hold_release(db, evidence)
     _audit(db, context=context, evidence=evidence, action="hold_released", outcome="success", reason=payload.note)
     db.commit()
     return {"hold_id": str(hold.id), "status": "released"}
@@ -691,6 +717,7 @@ def create_evidence_dpo_suspension(
         review_due_at=payload.review_due_at,
     )
     db.add(suspension)
+    evidence.lifecycle_state = "held"
     _audit(db, context=context, evidence=evidence, action="dpo_suspension_issued",
            outcome="success", reason=payload.suspension_reference)
     db.commit()
@@ -730,6 +757,7 @@ def release_evidence_dpo_suspension(
     suspension.released_by = context.user.id
     suspension.released_at = datetime.now(UTC)
     suspension.release_note = payload.note
+    _restore_evidence_lifecycle_after_hold_release(db, evidence)
     _audit(db, context=context, evidence=evidence, action="dpo_suspension_released",
            outcome="success", reason=payload.note)
     db.commit()
@@ -1200,6 +1228,34 @@ def approve_and_execute_evidence_deletion(
         ).with_for_update())
         if evidence is None or item is None or intent is None:
             raise HTTPException(status_code=409, detail="Execution intent could not be re-locked safely.")
+
+        # The durable execution-claim commit releases row locks. Re-check every
+        # governance interlock after reacquiring the evidence lock and immediately
+        # before the provider boundary, so a hold or rights request cannot win
+        # the claim/re-lock gap and be bypassed.
+        final_governance_blockers = []
+        if _active_hold(db, evidence.id) is not None:
+            final_governance_blockers.append("active_legal_hold")
+        final_governance_blockers.extend(deletion_governance_blockers(db, evidence.id))
+        if final_governance_blockers:
+            intent.state = "manual_review"
+            intent.storage_outcome = "unknown"
+            intent.last_error_code = "governance_interlock_changed_before_storage"
+            intent.lease_owner = None
+            intent.lease_expires_at = None
+            _audit(
+                db, context=context, evidence=evidence,
+                action="deletion_recovery_required", outcome="blocked",
+                reason=",".join(final_governance_blockers),
+                metadata_extra={"operation_key": operation_key},
+            )
+            db.commit()
+            return {
+                "deletion_request_id": str(item.id),
+                "status": "manual_review",
+                "storage_outcome": "unknown",
+            }
+
         policy = _active_policy(db, evidence.retention_policy_version)
         copies = db.scalars(select(CargoDeliveryEvidenceCopyInventory).where(
             CargoDeliveryEvidenceCopyInventory.evidence_id == evidence.id,
