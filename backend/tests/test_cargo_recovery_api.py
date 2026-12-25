@@ -292,7 +292,9 @@ def test_postgres_recovery_rate_limit_is_atomic_and_resets_window():
     reason="Requires the isolated PostgreSQL CI service.",
 )
 def test_organization_permission_requires_active_user_membership_organization_and_grant():
-    with SessionLocal.begin() as db:
+    # Keep synthetic authorization fixtures inside a rollback-on-close session;
+    # committing them leaks a test-only role grant into later migration tests.
+    with SessionLocal() as db:
         suffix = uuid4().hex
         user = User(
             login_identifier=f"recovery-reader-{suffix}@maalenex.invalid",
