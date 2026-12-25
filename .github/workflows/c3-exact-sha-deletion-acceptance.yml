@@ -19,12 +19,14 @@ on:
       - backend/app/domains/cargo/recovery_observability.py
       - backend/app/domains/cargo/deletion_audit_history.py
       - backend/app/domains/identity/authorization.py
+      - backend/app/domains/cargo/recovery_rate_limit.py
       - backend/app/domains/identity/service.py
       - backend/app/routers/auth.py
       - backend/app/routers/cargo_recovery_observability.py
       - backend/app/main.py
       - backend/tests/test_cargo_recovery_api.py
       - backend/migrations/versions/0033_cargo_recovery_read_permission.py
+      - backend/migrations/versions/0034_cargo_recovery_rate_limit.py
       - backend/migrations/versions/0031_cargo_deletion_execution_intents.py
       - backend/migrations/versions/0032_cargo_class_status.py
       - backend/tests/test_cargo_lifecycle_governance_findings.py
@@ -86,11 +88,11 @@ jobs:
           cache-dependency-path: backend/pyproject.toml
       - name: Install backend and test dependencies
         run: python -m pip install -e ".[dev]"
-      - name: Validate O2 permission migration upgrade, downgrade and re-upgrade
+      - name: Validate O2 API migrations upgrade, downgrade and re-upgrade
         run: |
-          alembic upgrade 0033_cargo_recovery_read
-          alembic downgrade 0032_cargo_class_status
-          alembic upgrade 0033_cargo_recovery_read
+          alembic upgrade 0034_cargo_recovery_rate
+          alembic downgrade 0033_cargo_recovery_read
+          alembic upgrade 0034_cargo_recovery_rate
       - name: Run focused C3 deletion and lifecycle regressions
         run: >-
           pytest -q
@@ -116,6 +118,7 @@ jobs:
           app/domains/fleet/object_storage.py
           app/routers/cargo_evidence_lifecycle.py
           app/domains/cargo/recovery_observability.py
+          app/domains/cargo/recovery_rate_limit.py
           app/domains/cargo/deletion_audit_history.py
           app/domains/identity/authorization.py
           app/domains/identity/service.py
@@ -123,6 +126,7 @@ jobs:
           app/routers/cargo_recovery_observability.py
           app/main.py
           migrations/versions/0033_cargo_recovery_read_permission.py
+          migrations/versions/0034_cargo_recovery_rate_limit.py
           tests/test_cargo_deletion_intents.py
           tests/test_postgres_cargo_deletion_concurrency.py
           tests/test_cargo_deletion_decision.py

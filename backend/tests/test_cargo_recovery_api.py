@@ -1,6 +1,7 @@
 """O2 authenticated and tenant-scoped C3 recovery API tests."""
+import hashlib
 import os
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -10,6 +11,7 @@ from sqlalchemy import select
 
 from app.db.session import SessionLocal
 from app.domains.cargo import deletion_audit_history, recovery_observability
+from app.domains.cargo.recovery_rate_limit import enforce_recovery_rate_limit
 from app.domains.identity import authorization
 from app.domains.identity.models import Permission, Role, RoleAssignment, RolePermission, User
 from app.domains.organizations.models import Organization, OrganizationMembership
@@ -58,6 +60,32 @@ class _RecordingDB:
         return _Result()
 
 
+
+class _RateLimitResult:
+    def __init__(self, count, window_started_at):
+        self.row = (count, window_started_at)
+
+    def one(self):
+        return self.row
+
+
+class _RateLimitDB:
+    def __init__(self, count, window_started_at):
+        self.count = count
+        self.window_started_at = window_started_at
+        self.statement = ""
+        self.params = {}
+        self.committed = False
+
+    def execute(self, statement, params):
+        self.statement = str(statement)
+        self.params = params
+        return _RateLimitResult(self.count, self.window_started_at)
+
+    def commit(self):
+        self.committed = True
+
+
 def test_recovery_snapshot_applies_organization_filter_to_every_query():
     db = _RecordingDB()
     result = recovery_observability.build_recovery_observability_snapshot(
@@ -92,6 +120,43 @@ def test_audit_event_queries_are_scoped_by_event_organization_id():
     assert all("audit_events.organization_id" in statement for statement in event_queries)
 
 
+
+def test_recovery_rate_limit_uses_atomic_hashed_user_org_endpoint_bucket():
+    user_id, organization_id = uuid4(), uuid4()
+    now = datetime.now(UTC)
+    db = _RateLimitDB(count=1, window_started_at=now)
+
+    enforce_recovery_rate_limit(
+        db, user_id=user_id, organization_id=organization_id,
+        endpoint="snapshot", limit=2, now=now,
+    )
+
+    expected_key = hashlib.sha256(
+        f"{user_id}:{organization_id}:snapshot".encode("utf-8")
+    ).hexdigest()
+    assert "ON CONFLICT" in db.statement
+    assert db.params["scope_key"] == expected_key
+    assert str(user_id) not in db.params["scope_key"]
+    assert str(organization_id) not in db.params["scope_key"]
+    assert db.committed
+
+
+def test_recovery_rate_limit_returns_429_with_retry_after_when_exceeded():
+    user_id, organization_id = uuid4(), uuid4()
+    now = datetime.now(UTC)
+    db = _RateLimitDB(count=3, window_started_at=now - timedelta(seconds=10))
+
+    with pytest.raises(HTTPException) as exc:
+        enforce_recovery_rate_limit(
+            db, user_id=user_id, organization_id=organization_id,
+            endpoint="history", limit=2, now=now,
+        )
+
+    assert exc.value.status_code == 429
+    assert 1 <= int(exc.value.headers["Retry-After"]) <= 60
+    assert db.committed
+
+
 def test_snapshot_route_denies_without_explicit_organization_permission(monkeypatch):
     monkeypatch.setattr(routes, "has_organization_permission", lambda *_args, **_kwargs: False)
     context = SimpleNamespace(user=SimpleNamespace(id=uuid4()))
@@ -107,6 +172,7 @@ def test_snapshot_route_passes_organization_scope_to_o1_service(monkeypatch):
     context = SimpleNamespace(user=SimpleNamespace(id=uuid4()))
     captured = {}
     monkeypatch.setattr(routes, "has_organization_permission", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(routes, "enforce_recovery_rate_limit", lambda *_args, **_kwargs: None)
 
     def build(_db, **kwargs):
         captured.update(kwargs)
@@ -125,6 +191,7 @@ def test_history_route_passes_organization_scope_and_bounds_to_o1_service(monkey
     context = SimpleNamespace(user=SimpleNamespace(id=uuid4()))
     captured = {}
     monkeypatch.setattr(routes, "has_organization_permission", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(routes, "enforce_recovery_rate_limit", lambda *_args, **_kwargs: None)
 
     def build(_db, **kwargs):
         captured.update(kwargs)
@@ -154,6 +221,25 @@ def test_readonly_staff_context_does_not_touch_session_activity(monkeypatch):
     result = auth_routes.current_staff_context_readonly(request, object())
     assert result is not None
     assert observed == {"raw_token": "synthetic-session", "touch_last_seen": False}
+
+
+
+def test_history_route_returns_404_for_cross_tenant_or_missing_request(monkeypatch):
+    organization_id, request_id = uuid4(), uuid4()
+    context = SimpleNamespace(user=SimpleNamespace(id=uuid4()))
+    monkeypatch.setattr(routes, "has_organization_permission", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(routes, "enforce_recovery_rate_limit", lambda *_args, **_kwargs: None)
+
+    def missing_request(*_args, **_kwargs):
+        raise LookupError("deletion request not found")
+
+    monkeypatch.setattr(routes, "build_deletion_audit_history", missing_request)
+    with pytest.raises(HTTPException) as exc:
+        routes.read_deletion_audit_history(
+            organization_id=organization_id, request_id=request_id,
+            window_days=30, max_events=20, context=context, db=object(),
+        )
+    assert exc.value.status_code == 404
 
 
 @pytest.mark.skipif(

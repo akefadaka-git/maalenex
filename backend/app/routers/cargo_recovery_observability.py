@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.domains.cargo.deletion_audit_history import build_deletion_audit_history
 from app.domains.cargo.recovery_observability import build_recovery_observability_snapshot
+from app.domains.cargo.recovery_rate_limit import enforce_recovery_rate_limit
 from app.domains.identity.authorization import has_organization_permission
 from app.domains.identity.service import StaffContext
 from app.routers.auth import current_staff_context_readonly
@@ -39,6 +40,9 @@ def read_recovery_snapshot(
     db: Session = Depends(get_db),
 ) -> dict:
     _require_recovery_read(db, context, organization_id)
+    enforce_recovery_rate_limit(
+        db, user_id=context.user.id, organization_id=organization_id, endpoint="snapshot",
+    )
     return build_recovery_observability_snapshot(
         db, finding_limit=finding_limit, organization_id=organization_id,
     )
@@ -54,6 +58,9 @@ def read_deletion_audit_history(
     db: Session = Depends(get_db),
 ) -> dict:
     _require_recovery_read(db, context, organization_id)
+    enforce_recovery_rate_limit(
+        db, user_id=context.user.id, organization_id=organization_id, endpoint="history",
+    )
     try:
         return build_deletion_audit_history(
             db, deletion_request_id=request_id, window_days=window_days,

@@ -25,16 +25,17 @@ Cross-tenant deletion-request identifiers are indistinguishable from missing ide
 
 ## Read-only behavior
 
-The API invokes only the O1 SELECT-only services. Its authentication dependency validates the existing session without refreshing `last_seen_at`; the request does not commit, mutate recovery records, write audit events, call storage adapters, or advance recovery state.
+The API invokes only the O1 SELECT-only services. Its authentication dependency validates the existing session without refreshing `last_seen_at`. A separate PostgreSQL rate-limit counter is updated atomically; no recovery records or audit events are written, no storage adapters are called, and no recovery state is advanced.
 
 ## Bounds and data handling
 
 - Snapshot findings: 1–500.
 - Audit history: 1–200 events.
 - Audit history window: 1–3,650 days.
+- Rate limit: 60 requests per minute per authenticated user, organization, and endpoint; excess requests return 429 with `Retry-After`.
 - O1 safe projection, conservative correlation, pseudonymous-reference warning, and producer-coverage limitations remain unchanged.
 - No raw identifiers or raw event metadata are exposed.
 
 ## Explicit exclusions
 
-No recovery workers, retries, lease operations, state transitions, provider/storage calls, automatic reconciliation, schema changes, index changes, backfills, production database operations, merge, or deployment are included.
+No recovery workers, retries, lease operations, state transitions, provider/storage calls, automatic reconciliation, production database operations, merge, or deployment are included. The only schema addition is the dedicated API rate-limit bucket table; no recovery or audit schema is changed.
