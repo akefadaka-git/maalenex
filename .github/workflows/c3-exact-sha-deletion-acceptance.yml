@@ -24,7 +24,7 @@ on:
       - backend/app/routers/cargo_recovery_observability.py
       - backend/app/main.py
       - backend/tests/test_cargo_recovery_api.py
-      - backend/migrations/versions/0033_cargo_recovery_read.py
+      - backend/migrations/versions/0033_cargo_recovery_read_permission.py
       - backend/migrations/versions/0031_cargo_deletion_execution_intents.py
       - backend/migrations/versions/0032_cargo_class_status.py
       - backend/tests/test_cargo_lifecycle_governance_findings.py
@@ -122,7 +122,7 @@ jobs:
           app/routers/auth.py
           app/routers/cargo_recovery_observability.py
           app/main.py
-          migrations/versions/0033_cargo_recovery_read.py
+          migrations/versions/0033_cargo_recovery_read_permission.py
           tests/test_cargo_deletion_intents.py
           tests/test_postgres_cargo_deletion_concurrency.py
           tests/test_cargo_deletion_decision.py
