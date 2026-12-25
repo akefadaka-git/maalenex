@@ -1624,3 +1624,187 @@ def test_postgres_cancelled_deletion_intent_persists_cancellation_event(monkeypa
     assert event_row is not None
     assert event_row.outcome == "cancelled"
     assert event_row.reason_code == "fresh_policy_or_primary_copy_validation_failed"
+
+
+def test_postgres_deletion_audit_history_is_read_only_correlated_and_redacted():
+    from app.domains.cargo.deletion_audit_history import build_deletion_audit_history
+
+    _intent_id, request_id = _seed_intents(count=1)[0]
+    batch = _SEEDED_BATCHES[-1]
+    evidence_id = batch["evidence_ids"][0]
+    requester_id = UUID(batch["user_ids"][0])
+    organization_id = UUID(batch["organization_id"])
+    observed_at = datetime.now(UTC)
+
+    # A second request for the same evidence makes unkeyed legacy evidence events ambiguous.
+    with SessionLocal() as db:
+        second_request = CargoDeliveryEvidenceDeletionRequest(
+            evidence_id=UUID(evidence_id),
+            requested_by=requester_id,
+            reason="Synthetic second request",
+            status="requested",
+        )
+        db.add(second_request)
+        db.flush()
+        db.add_all([
+            AuditEvent(
+                event_type="cargo.delivery_evidence.deletion_verified",
+                occurred_at=observed_at - timedelta(minutes=3),
+                actor_type="staff",
+                actor_id="raw-actor-identifier",
+                actor_role_snapshot="cargo_manager",
+                organization_id=organization_id,
+                resource_type="cargo_delivery_evidence_deletion_request",
+                resource_id=request_id,
+                action="deletion_verified",
+                outcome="success",
+                reason_code="user supplied private text",
+                request_id="raw-http-request-id",
+                correlation_id=request_id,
+                metadata_redacted={
+                    "nested": [{"token": "must-not-escape", "object_key": "private"}],
+                    "copy_reconciliation_status": "verified",
+                },
+            ),
+            AuditEvent(
+                event_type="cargo.delivery_evidence.deletion_intent_prepared",
+                occurred_at=observed_at - timedelta(minutes=2),
+                actor_type="staff",
+                actor_id="raw-actor-identifier",
+                actor_role_snapshot="cargo_manager",
+                organization_id=organization_id,
+                resource_type="cargo_delivery_evidence",
+                resource_id=evidence_id,
+                action="deletion_intent_prepared",
+                outcome="success",
+                reason_code="unapproved free-form reason",
+                request_id="unrelated-http-request-id",
+                correlation_id=None,
+                metadata_redacted={
+                    "operation_key": f"cargo-evidence-delete:v1:{request_id}",
+                    "object_key": "must-not-escape",
+                },
+            ),
+            AuditEvent(
+                event_type="cargo.delivery_evidence.deletion_requested",
+                occurred_at=observed_at - timedelta(minutes=1),
+                actor_type="staff",
+                actor_id="raw-actor-identifier",
+                actor_role_snapshot="cargo_manager",
+                organization_id=organization_id,
+                resource_type="cargo_delivery_evidence",
+                resource_id=evidence_id,
+                action="deletion_requested",
+                outcome="success",
+                reason_code="raw user request reason",
+                request_id=None,
+                correlation_id=None,
+                metadata_redacted={"evidence_id": evidence_id},
+            ),
+            AuditEvent(
+                event_type="cargo.delivery_evidence.unreviewed_event",
+                occurred_at=observed_at,
+                actor_type="staff",
+                actor_id="raw-actor-identifier",
+                organization_id=organization_id,
+                resource_type="cargo_delivery_evidence",
+                resource_id=evidence_id,
+                action="unreviewed_event",
+                outcome="success",
+            ),
+        ])
+        db.commit()
+
+    engine = SessionLocal.kw["bind"]
+    statements = []
+
+    def capture_sql(_conn, _cursor, statement, _parameters, _context, _executemany):
+        statements.append(statement.lstrip().split(None, 1)[0].upper())
+
+    event.listen(engine, "before_cursor_execute", capture_sql)
+    try:
+        with SessionLocal() as db:
+            history = build_deletion_audit_history(
+                db,
+                deletion_request_id=UUID(request_id),
+                observed_at=observed_at,
+                window_days=30,
+                max_events=20,
+            )
+    finally:
+        event.remove(engine, "before_cursor_execute", capture_sql)
+
+    assert statements and set(statements) == {"SELECT"}, statements
+    assert history["matching_source_event_count"] == 3
+    assert history["returned_event_count"] == 3
+    by_type = {row["event_type"]: row for row in history["events"]}
+    assert by_type["cargo.delivery_evidence.deletion_verified"]["correlation_status"] == "exact"
+    assert by_type["cargo.delivery_evidence.deletion_intent_prepared"]["correlation_status"] == "legacy_exact"
+    assert by_type["cargo.delivery_evidence.deletion_requested"]["correlation_status"] == "ambiguous"
+    assert history["history_completeness"] == "incomplete"
+    assert history["zero_rows_proves_no_activity"] is False
+    assert history["producer_coverage"]["deletion_verified"] == "verified"
+    assert history["producer_coverage"]["deletion_requested"] == "unverified"
+
+    serialized = repr(history)
+    for secret in (
+        "raw-actor-identifier",
+        "raw-http-request-id",
+        "unrelated-http-request-id",
+        "must-not-escape",
+        "user supplied private text",
+        evidence_id,
+        request_id,
+    ):
+        assert secret not in serialized
+    assert all("metadata" not in row for row in history["events"])
+    assert all(row["reason_code"] is None for row in history["events"])
+
+
+def test_postgres_deletion_audit_history_enforces_time_window_and_hard_event_cap():
+    from app.domains.cargo.deletion_audit_history import (
+        MAX_HISTORY_EVENTS,
+        build_deletion_audit_history,
+    )
+
+    _intent_id, request_id = _seed_intents(count=1)[0]
+    batch = _SEEDED_BATCHES[-1]
+    organization_id = UUID(batch["organization_id"])
+    observed_at = datetime.now(UTC)
+    event_ids = [UUID(int=910001), UUID(int=910002), UUID(int=910003)]
+
+    with SessionLocal() as db:
+        for index, event_id in enumerate(event_ids):
+            db.add(AuditEvent(
+                id=event_id,
+                event_type="cargo.delivery_evidence.deletion_verified",
+                occurred_at=observed_at - timedelta(days=2 if index == 0 else 1),
+                actor_type="staff",
+                actor_id="private-actor",
+                organization_id=organization_id,
+                resource_type="cargo_delivery_evidence_deletion_request",
+                resource_id=request_id,
+                action="deletion_verified",
+                outcome="success",
+                correlation_id=request_id,
+            ))
+        db.commit()
+
+    with SessionLocal() as db:
+        history = build_deletion_audit_history(
+            db,
+            deletion_request_id=UUID(request_id),
+            observed_at=observed_at,
+            window_days=1,
+            max_events=2,
+        )
+
+    assert history["matching_source_event_count"] == 2
+    assert history["returned_event_count"] == 2
+    assert history["truncated"] is False
+    assert MAX_HISTORY_EVENTS == 200
+    with SessionLocal() as db, pytest.raises(ValueError):
+        build_deletion_audit_history(
+            db, deletion_request_id=UUID(request_id),
+            observed_at=observed_at, max_events=MAX_HISTORY_EVENTS + 1,
+        )
