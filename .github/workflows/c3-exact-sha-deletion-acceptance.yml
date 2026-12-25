@@ -8,6 +8,7 @@ on:
       - fix/c3-lifecycle-governance-endpoint-acceptance
       - feat/c3-recovery-observability-o1
       - feat/c3-recovery-observability-o2
+      - feat/c3-production-runtime-data-architecture
     paths:
       - .github/workflows/c3-exact-sha-deletion-acceptance.yml
       - backend/app/jobs/cargo_evidence_cleanup.py
@@ -24,6 +25,11 @@ on:
       - backend/app/routers/auth.py
       - backend/app/routers/cargo_recovery_observability.py
       - backend/app/main.py
+      - backend/app/core/config.py
+      - backend/app/domains/audit/service.py
+      - backend/tests/test_audit_redaction.py
+      - backend/tests/test_identity_security.py
+      - docs/security/C3-PRODUCTION-RUNTIME-DATA-ARCHITECTURE.md
       - backend/tests/test_cargo_recovery_api.py
       - backend/tests/test_cargo_recovery_role_grant.py
       - backend/tests/test_migration_graph.py
@@ -112,6 +118,8 @@ jobs:
           tests/test_cargo_recovery_api.py
           tests/test_cargo_recovery_role_grant.py
           tests/test_migration_graph.py
+          tests/test_audit_redaction.py
+          tests/test_identity_security.py
           --junitxml=artifacts/c3-junit.xml
       - name: Run Ruff on changed worker and lifecycle test
         run: >-
@@ -130,6 +138,8 @@ jobs:
           app/routers/auth.py
           app/routers/cargo_recovery_observability.py
           app/main.py
+          app/core/config.py
+          app/domains/audit/service.py
           migrations/versions/0033_cargo_recovery_read_permission.py
           migrations/versions/0034_cargo_recovery_rate_limit.py
           migrations/versions/0035_cargo_recovery_auditor_role.py
@@ -146,6 +156,8 @@ jobs:
           tests/test_cargo_recovery_api.py
           tests/test_cargo_recovery_role_grant.py
           tests/test_migration_graph.py
+          tests/test_audit_redaction.py
+          tests/test_identity_security.py
       - name: Upload C3 JUnit evidence
         if: always()
         uses: actions/upload-artifact@v4
