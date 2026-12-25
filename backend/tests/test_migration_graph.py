@@ -123,4 +123,4 @@ def test_tenant_rls_follows_publication_views() -> None:
 def test_cargo_recovery_auditor_role_follows_rate_limit_migration():
     role = migration_scripts().get_revision("0035_cargo_recovery_auditor_role")
     assert role is not None
-    assert role.down_revision == "0034_cargo_recovery_rate_limit"
+    assert role.down_revision == "0034_cargo_recovery_rate"
