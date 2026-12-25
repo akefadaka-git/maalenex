@@ -194,6 +194,56 @@ def _audit(db: Session, *, context: StaffContext, evidence: CargoDeliveryEvidenc
 
 
 
+def _audit_deletion_request(
+    db: Session, *, context: StaffContext, evidence: CargoDeliveryEvidence,
+    item: CargoDeliveryEvidenceDeletionRequest, action: str, outcome: str,
+    reason: str | None = None, metadata_extra: dict | None = None,
+) -> None:
+    """Persist a deletion-request-scoped event without overloading HTTP request_id."""
+    record_event(
+        db, event_type=f"cargo.delivery_evidence.{action}", actor_type="staff",
+        actor_id=str(context.user.id),
+        resource_type="cargo_delivery_evidence_deletion_request",
+        resource_id=str(item.id), action=action, outcome=outcome,
+        organization_id=evidence.carrier_organization_id,
+        reason_code=reason[:100] if reason else None,
+        correlation_id=str(item.id),
+        metadata=metadata_extra or {},
+    )
+
+
+def _audit_manual_review(
+    db: Session, *, context: StaffContext, evidence: CargoDeliveryEvidence,
+    item: CargoDeliveryEvidenceDeletionRequest, reason: str,
+) -> None:
+    _audit_deletion_request(
+        db, context=context, evidence=evidence, item=item,
+        action="deletion_manual_review_entered", outcome="manual_review",
+        reason=reason,
+    )
+
+
+def _reconcile_cargo_deletion_with_audit(
+    db: Session, *, context: StaffContext, evidence: CargoDeliveryEvidence,
+    item: CargoDeliveryEvidenceDeletionRequest, target, operation_key: str,
+):
+    """Record reconciliation phases around the existing single reconciliation call."""
+    _audit_deletion_request(
+        db, context=context, evidence=evidence, item=item,
+        action="deletion_reconciliation_started", outcome="started",
+    )
+    db.commit()
+    result = reconcile_cargo_delivery_delete(target=target, operation_key=operation_key)
+    normalized = result.outcome if result.outcome in {"deleted", "not_deleted", "unknown"} else "unknown"
+    _audit_deletion_request(
+        db, context=context, evidence=evidence, item=item,
+        action="deletion_reconciliation_completed", outcome=normalized,
+        metadata_extra={"reconciliation_outcome": normalized},
+    )
+    db.commit()
+    return result
+
+
 def _commit_cargo_deletion_completion(db: Session) -> None:
     """Rollback a failed finalization commit; durable T2 intent remains recoverable."""
     try:
@@ -964,6 +1014,11 @@ def verify_evidence_deletion_dry_run(
     item.copy_reconciliation_status = "verified"
     item.verified_by = context.user.id
     item.verified_at = datetime.now(UTC)
+    _audit_deletion_request(
+        db, context=context, evidence=evidence, item=item,
+        action="deletion_verified", outcome="success",
+        metadata_extra={"copy_reconciliation_status": "verified"},
+    )
     db.commit()
     return {"deletion_request_id": str(item.id), "copy_reconciliation_status": item.copy_reconciliation_status}
 
@@ -1092,6 +1147,11 @@ def approve_and_execute_evidence_deletion(
             db, context=context, evidence=evidence, action="deletion_intent_prepared",
             outcome="success", metadata_extra={"operation_key": operation_key},
         )
+        _audit_deletion_request(
+            db, context=context, evidence=evidence, item=item,
+            action="deletion_approved", outcome="success",
+            metadata_extra={"policy_version": decision.policy_version},
+        )
         db.commit()
         # T1 is durable before a worker may issue the storage request.
         evidence = db.scalar(select(CargoDeliveryEvidence).where(
@@ -1128,6 +1188,10 @@ def approve_and_execute_evidence_deletion(
         intent.state = "manual_review"
         intent.storage_outcome = "unknown"
         intent.last_error_code = "storage_target_mismatch"
+        _audit_manual_review(
+            db, context=context, evidence=evidence, item=item,
+            reason="storage_target_mismatch",
+        )
         intent.lease_owner = None
         intent.lease_expires_at = None
         _audit(
@@ -1147,8 +1211,15 @@ def approve_and_execute_evidence_deletion(
         # A lease expiry cannot prove that an earlier provider request is no
         # longer in flight. Reconcile once; a present or unknown object enters
         # manual review rather than issuing a potentially duplicate DELETE.
-        reconciled = reconcile_cargo_delivery_delete(target=target, operation_key=operation_key)
+        reconciled = _reconcile_cargo_deletion_with_audit(
+            db, context=context, evidence=evidence, item=item,
+            target=target, operation_key=operation_key,
+        )
         if not _resolve_ambiguous_cargo_deletion(intent, reconciled, now=datetime.now(UTC)):
+            _audit_manual_review(
+                db, context=context, evidence=evidence, item=item,
+                reason=intent.last_error_code or "reconciliation_unknown",
+            )
             _audit(
                 db, context=context, evidence=evidence,
                 action="deletion_recovery_required", outcome="blocked",
@@ -1162,8 +1233,15 @@ def approve_and_execute_evidence_deletion(
             }
 
     if intent.state == "outcome_unknown":
-        reconciled = reconcile_cargo_delivery_delete(target=target, operation_key=operation_key)
+        reconciled = _reconcile_cargo_deletion_with_audit(
+            db, context=context, evidence=evidence, item=item,
+            target=target, operation_key=operation_key,
+        )
         if not _resolve_ambiguous_cargo_deletion(intent, reconciled, now=datetime.now(UTC)):
+            _audit_manual_review(
+                db, context=context, evidence=evidence, item=item,
+                reason=intent.last_error_code or "reconciliation_unknown",
+            )
             _audit(
                 db, context=context, evidence=evidence,
                 action="deletion_recovery_required", outcome="blocked",
@@ -1183,6 +1261,10 @@ def approve_and_execute_evidence_deletion(
         intent.lease_owner = None
         intent.lease_expires_at = None
         intent.last_error_code = "retry_refused_after_ambiguous_provider_outcome"
+        _audit_manual_review(
+            db, context=context, evidence=evidence, item=item,
+            reason="retry_refused_after_ambiguous_provider_outcome",
+        )
         _audit(
             db, context=context, evidence=evidence,
             action="deletion_recovery_required", outcome="blocked",
@@ -1214,7 +1296,12 @@ def approve_and_execute_evidence_deletion(
             )
         intent.decision_version = decision.policy_version
         intent.decision_fingerprint = sha256(repr(decision_facts).encode("utf-8")).hexdigest()
-        db.commit()  # T2 atomic claim is durable before the storage call.
+        _audit_deletion_request(
+            db, context=context, evidence=evidence, item=item,
+            action="deletion_execution_started", outcome="started",
+            metadata_extra={"attempt_number": int(intent.attempt_count)},
+        )
+        db.commit()  # T2 atomic claim and its audit event are durable before the storage call.
 
         # Re-lock in universal order and rebuild the decision at the final boundary.
         evidence = db.scalar(select(CargoDeliveryEvidence).where(
@@ -1241,6 +1328,10 @@ def approve_and_execute_evidence_deletion(
             intent.state = "manual_review"
             intent.storage_outcome = "unknown"
             intent.last_error_code = "governance_interlock_changed_before_storage"
+            _audit_manual_review(
+                db, context=context, evidence=evidence, item=item,
+                reason="governance_interlock_changed_before_storage",
+            )
             intent.lease_owner = None
             intent.lease_expires_at = None
             _audit(
@@ -1268,6 +1359,11 @@ def approve_and_execute_evidence_deletion(
             intent.state = "cancelled"
             intent.lease_owner = None
             intent.lease_expires_at = None
+            _audit_deletion_request(
+                db, context=context, evidence=evidence, item=item,
+                action="deletion_cancelled", outcome="cancelled",
+                reason="fresh_policy_or_primary_copy_validation_failed",
+            )
             db.commit()
             raise HTTPException(status_code=409, detail="Fresh policy or primary-copy validation failed.")
         decision_facts = build_deletion_facts(
@@ -1280,6 +1376,11 @@ def approve_and_execute_evidence_deletion(
             intent.state = "cancelled"
             intent.lease_owner = None
             intent.lease_expires_at = None
+            _audit_deletion_request(
+                db, context=context, evidence=evidence, item=item,
+                action="deletion_cancelled", outcome="cancelled",
+                reason="fresh_deletion_decision_blocked",
+            )
             _audit(
                 db, context=context, evidence=evidence, action="deletion_decision_denied",
                 outcome="denied",
@@ -1288,13 +1389,31 @@ def approve_and_execute_evidence_deletion(
             db.commit()
             raise HTTPException(status_code=409, detail="Fresh C3 decision blocked storage execution.")
         outcome = execute_cargo_delivery_delete(target=target, operation_key=operation_key)
+        normalized_provider_outcome = (
+            outcome.outcome if outcome.outcome in {"deleted", "not_deleted", "unknown"} else "unknown"
+        )
+        _audit_deletion_request(
+            db, context=context, evidence=evidence, item=item,
+            action="deletion_provider_outcome",
+            outcome=normalized_provider_outcome,
+            metadata_extra={"provider_outcome": normalized_provider_outcome},
+        )
+        db.commit()
         if outcome.outcome == "unknown":
-            outcome = reconcile_cargo_delivery_delete(target=target, operation_key=operation_key)
+            outcome = _reconcile_cargo_deletion_with_audit(
+                db, context=context, evidence=evidence, item=item,
+                target=target, operation_key=operation_key,
+            )
         # Only the explicit, validated provider success value may authorize
         # destructive finalization. Unknown future/malformed adapter values
         # are treated as ambiguous and sent to manual review.
         if outcome.outcome != "deleted":
             _resolve_ambiguous_cargo_deletion(intent, outcome, now=datetime.now(UTC))
+            if intent.state == "manual_review":
+                _audit_manual_review(
+                    db, context=context, evidence=evidence, item=item,
+                    reason=intent.last_error_code or "provider_outcome_unknown",
+                )
             _audit(
                 db, context=context, evidence=evidence,
                 action="deletion_recovery_required", outcome="blocked",
