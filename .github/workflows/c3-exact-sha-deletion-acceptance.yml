@@ -112,8 +112,6 @@ jobs:
           tests/test_cargo_recovery_api.py
           tests/test_cargo_recovery_role_grant.py
           tests/test_migration_graph.py
-          tests/test_cargo_recovery_role_grant.py
-          tests/test_migration_graph.py
           --junitxml=artifacts/c3-junit.xml
       - name: Run Ruff on changed worker and lifecycle test
         run: >-
@@ -146,6 +144,8 @@ jobs:
           tests/test_cargo_lifecycle_governance_findings.py
           tests/test_model_registry_migration_coverage.py
           tests/test_cargo_recovery_api.py
+          tests/test_cargo_recovery_role_grant.py
+          tests/test_migration_graph.py
       - name: Upload C3 JUnit evidence
         if: always()
         uses: actions/upload-artifact@v4
