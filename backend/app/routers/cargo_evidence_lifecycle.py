@@ -1405,8 +1405,8 @@ def approve_and_execute_evidence_deletion(
         normalized_provider_outcome = (
             outcome.outcome if outcome.outcome in {"deleted", "not_deleted", "unknown"} else "unknown"
         )
-        _audit_deletion_request(
-            db, context=context, evidence=evidence, item=item,
+        _persist_deletion_audit_event(
+            context=context, evidence=evidence, item=item,
             action="deletion_provider_outcome",
             outcome=normalized_provider_outcome,
             metadata_extra={"provider_outcome": normalized_provider_outcome},
