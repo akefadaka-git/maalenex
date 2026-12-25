@@ -1,8 +1,8 @@
 # C3 O1 Audit Producer-Gap and Correlation Specification
 
-Status: finalized inspection specification; proposed new audit producers require separate explicit authorization. No producer implementation or O1 retrieval implementation is authorized by this document.
+Status: the eight producer gaps are implemented under the user's separate Authorization A. PostgreSQL route-level persistence tests and exact-SHA acceptance passed. O1 audit-history retrieval remains separately gated and is not implemented.
 
-Repository baseline: `f9fdd1f652f8acf650b3086976cc101246c005cb`
+Inspection baseline: `f9fdd1f652f8acf650b3086976cc101246c005cb`\nImplementation source: `a41fddecc7143262b5b5163198a3f841d12345c3`\nLatest acceptance SHA: `3c33a916adf28c29d1c227c5e54dca3ba564ee06`
 Related boundary decision: `docs/cargo/C3_O1_O2_AUDIT_HISTORY_BOUNDARY.md`
 
 ## 1. Purpose and scope
@@ -31,7 +31,7 @@ Related governance events (holds, DPO review, rights requests, retention classif
 
 ## 3. Producer-gap matrix and proposed event contracts
 
-The following event names are proposals, not existing events. They require separate authorization before any code changes.
+The eight event names below were proposals during inspection and have now been implemented under Authorization A. Their lifecycle call sites are in `backend/app/routers/cargo_evidence_lifecycle.py`; PostgreSQL route-level tests verify persisted events for all eight contracts.
 
 | Operation | Current evidence | Proposed event type | Required semantic payload |
 |---|---|---|---|
@@ -90,7 +90,7 @@ For newly authorized producers, populate the existing audit columns as follows:
 - `correlation_id = <opaque per-deletion-operation correlation identifier>`, stable across events for the same deletion operation and distinct across separate deletion requests.
 - Keep evidence identity as a supporting relationship in approved metadata or an existing typed relation, not as the sole deletion-request key.
 
-Before implementation, inspect and freeze the exact `AuditEvent.request_id` semantics. The field must not be overloaded if it means an HTTP request ID. The canonical `resource_type/resource_id` pair plus a dedicated `correlation_id` is the fallback contract.
+Implementation deliberately leaves `AuditEvent.request_id` unset because its exact semantics are not established. New producer events use the canonical `resource_type=cargo_delivery_evidence_deletion_request`, `resource_id=<deletion_request_id>` pair and `correlation_id=str(deletion_request_id)`. The UUID is a stable opaque operation reference inside the audit store and must not be exposed raw by O1. No HTTP request identifier is overloaded.
 
 ### 5.2 Correlation precedence
 
@@ -139,7 +139,7 @@ Never expose raw actor/resource/request/correlation IDs, evidence identifiers, o
 
 Do not return all `metadata_redacted` wholesale. Project individual approved fields. Existing recursive redaction must be hardened/tested for nested dictionaries inside lists before any metadata-derived field is considered.
 
-## 7. Producer-coverage reporting
+## 7. Producer-coverage reporting\n\n### 7.1 Implemented producer coverage\n\nAll eight Authorization A event contracts are now `verified` at the producer/persistence layer: each producer path is exercised through a PostgreSQL-backed route test and the committed `AuditEvent` is queried by canonical resource identity and correlation ID. The coverage is:\n\n| Event contract | PostgreSQL producer path exercised | Coverage |\n|---|---|---|\n| `deletion_verified` | Independent verification route | `verified` |\n| `deletion_approved` | Initial approval/intent preparation route | `verified` |\n| `deletion_execution_started` | Atomic execution-claim route | `verified` |\n| `deletion_provider_outcome` | Provider result path | `verified` |\n| `deletion_reconciliation_started` | Expired-lease reconciliation path | `verified` |\n| `deletion_reconciliation_completed` | Expired-lease reconciliation result path | `verified` |\n| `deletion_manual_review_entered` | Reconciliation-to-manual-review transition | `verified` |\n| `deletion_cancelled` | Fresh final-boundary policy failure path | `verified` |\n\nThe existing five evidence-scoped lifecycle event types retain their previously observed source-level coverage and are not retroactively correlated to a deletion request. This implementation does not rewrite legacy append-only audit rows.\n\n### 7.2 Coverage semantics
 
 Coverage must be reported per operation/event contract, independently from the number of rows retrieved:
 
@@ -150,7 +150,7 @@ Coverage must be reported per operation/event contract, independently from the n
 
 A zero-row result is not evidence of no activity while producer coverage is missing, partial, or unverified. O1 must expose the coverage state and avoid a “complete history” claim unless all required producers are verified.
 
-## 8. Required tests before O1 audit-history acceptance
+### Transaction boundaries for the new producers\n\n- Verification, approval, execution-start, cancellation, and manual-review events share the transaction that commits their corresponding lifecycle state/claim.\n- Provider outcome and reconciliation phase events are committed through a separate `SessionLocal` audit transaction. This preserves durable phase evidence without committing the lifecycle session or releasing its evidence-row locks across provider/reconciliation boundaries.\n- Provider/reconciliation payloads contain only normalized outcome categories; arbitrary provider error strings and request identifiers are not copied into the new event metadata.\n\n## 8. Required tests before O1 audit-history acceptance
 
 PostgreSQL-backed tests must prove:
 
@@ -173,7 +173,7 @@ The following are separate authorization decisions:
 
 **Authorization A — new audit producers**
 
-Authorize only the specific producer additions from Section 3. This authorization must not imply permission to implement O1 retrieval, schema changes, migrations, indexes, backfills, O2 API work, workers, retries, or recovery behavior changes.
+Granted by the user. The eight producer additions from Section 3 are implemented and PostgreSQL persistence-tested. This authorization must not imply permission to implement O1 retrieval, schema changes, migrations, indexes, backfills, O2 API work, workers, retries, or recovery behavior changes.
 
 **Authorization B — O1 read-only retrieval**
 
@@ -183,7 +183,7 @@ After producer contracts are approved and the producer coverage matrix is update
 
 Not requested. Requires independent query-plan evidence and explicit authorization.
 
-After implementation authorization, inspect the workflow inventory, avoid overlapping runs, and run the repository's exact-SHA acceptance workflow once for the final implementation SHA. Inspect PostgreSQL test results, JUnit artifact, static checks, and exact-SHA logs before declaring O1 complete.
+Exact-SHA acceptance passed for `3c33a916adf28c29d1c227c5e54dca3ba564ee06`: run #62, ID `51744441202`, [workflow run](https://github.com/akefadaka-git/maalenex/actions/runs/51744441202). PostgreSQL migrations, 116 tests (0 failures/errors/skips), and Ruff passed. JUnit artifact ID `17832229063`; ZIP SHA-256 `bceddb964b5115a06f143da763ba0f990755c71a4745a5df703d6737fa7aaea8`; XML SHA-256 `dc4cdad88c1ecfb71d88a8395a4fc8b99ced99ca5764ae82558dfd4a4e7074a5`. This closes Authorization A's producer implementation gate only; it does not complete O1 audit-history retrieval.
 
 ## 10. Explicit non-goals
 
