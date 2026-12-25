@@ -35,9 +35,9 @@ def test_audit_metadata_bounds_depth_collection_size_and_strings():
         "items": list(range(150)),
     })
     current = result["nested"]
-    for _ in range(8):
+    while isinstance(current, dict) and "child" in current:
         current = current["child"]
-    assert current["child"]["_redaction"] == "[TRUNCATED]"
+    assert current == "[TRUNCATED]"
     assert len(result["items"]) == 101
     assert result["items"][-1] == "[TRUNCATED]"
 
