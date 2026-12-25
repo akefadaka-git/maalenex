@@ -1,6 +1,7 @@
 """Bounded, read-only audit history for one C3 evidence-deletion request."""
 
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 import re
 from uuid import UUID
 
@@ -71,8 +72,6 @@ def _as_utc(value: datetime) -> datetime:
 
 def _opaque_reference(value: UUID) -> str:
     # Stable pseudonym, not anonymization. Treat as sensitive pseudonymous data.
-    from hashlib import sha256
-
     return sha256(str(value).encode("utf-8")).hexdigest()[:16]
 
 
@@ -220,6 +219,7 @@ def build_deletion_audit_history(
     projected.reverse()
     coverage = dict(PRODUCER_COVERAGE)
     complete = all(value == "verified" for value in coverage.values())
+    coverage_counts = {status: sum(value == status for value in coverage.values()) for status in ("verified", "partial", "missing", "unverified")}
     return {
         "scope": "c3_deletion_request_audit_history",
         "observed_at": observed.isoformat(),
@@ -231,9 +231,10 @@ def build_deletion_audit_history(
         "operation_reference": _opaque_reference(request_id),
         "events": projected,
         "returned_event_count": len(projected),
-        "matching_source_event_count": total_count,
+        "candidate_source_event_count": total_count,
         "truncated": total_count > max_events,
         "producer_coverage": coverage,
+        "producer_coverage_counts": coverage_counts,
         "history_completeness": "complete" if complete else "incomplete",
         "zero_rows_proves_no_activity": False,
         "correlation_policy": {
