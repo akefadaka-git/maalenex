@@ -3,8 +3,8 @@
 Revision ID: 0034_cargo_recovery_rate
 Revises: 0033_cargo_recovery_read
 """
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 
 revision = "0034_cargo_recovery_rate"
 down_revision = "0033_cargo_recovery_read"

@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from app.db.session import SessionLocal
 from app.domains.cargo import deletion_audit_history, recovery_observability
@@ -240,6 +240,51 @@ def test_history_route_returns_404_for_cross_tenant_or_missing_request(monkeypat
             window_days=30, max_events=20, context=context, db=object(),
         )
     assert exc.value.status_code == 404
+
+
+@pytest.mark.skipif(
+    os.environ.get("RUN_POSTGRES_INTEGRATION") != "1",
+    reason="Requires the isolated PostgreSQL CI service.",
+)
+def test_postgres_recovery_rate_limit_is_atomic_and_resets_window():
+    user_id, organization_id = uuid4(), uuid4()
+    endpoint = "integration-test"
+    scope_key = hashlib.sha256(
+        f"{user_id}:{organization_id}:{endpoint}".encode("utf-8")
+    ).hexdigest()
+    now = datetime.now(UTC)
+    db = SessionLocal()
+    try:
+        enforce_recovery_rate_limit(
+            db, user_id=user_id, organization_id=organization_id,
+            endpoint=endpoint, limit=2, now=now,
+        )
+        enforce_recovery_rate_limit(
+            db, user_id=user_id, organization_id=organization_id,
+            endpoint=endpoint, limit=2, now=now + timedelta(seconds=10),
+        )
+        with pytest.raises(HTTPException) as exc:
+            enforce_recovery_rate_limit(
+                db, user_id=user_id, organization_id=organization_id,
+                endpoint=endpoint, limit=2, now=now + timedelta(seconds=20),
+            )
+        assert exc.value.status_code == 429
+        enforce_recovery_rate_limit(
+            db, user_id=user_id, organization_id=organization_id,
+            endpoint=endpoint, limit=2, now=now + timedelta(seconds=61),
+        )
+        count = db.execute(
+            text("SELECT request_count FROM api_rate_limit_buckets WHERE scope_key = :key"),
+            {"key": scope_key},
+        ).scalar_one()
+        assert count == 1
+    finally:
+        db.execute(
+            text("DELETE FROM api_rate_limit_buckets WHERE scope_key = :key"),
+            {"key": scope_key},
+        )
+        db.commit()
+        db.close()
 
 
 @pytest.mark.skipif(
