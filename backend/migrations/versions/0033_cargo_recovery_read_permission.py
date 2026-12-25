@@ -5,8 +5,8 @@ Revises: 0032_cargo_class_status
 """
 from uuid import uuid4
 
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 
 revision = "0033_cargo_recovery_read"
 down_revision = "0032_cargo_class_status"
