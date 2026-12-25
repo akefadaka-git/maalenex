@@ -1735,7 +1735,7 @@ def test_postgres_deletion_audit_history_is_read_only_correlated_and_redacted():
         event.remove(engine, "before_cursor_execute", capture_sql)
 
     assert statements and set(statements) == {"SELECT"}, statements
-    assert history["matching_source_event_count"] == 3
+    assert history["candidate_source_event_count"] == 3
     assert history["returned_event_count"] == 3
     by_type = {row["event_type"]: row for row in history["events"]}
     assert by_type["cargo.delivery_evidence.deletion_verified"]["correlation_status"] == "exact"
@@ -1802,7 +1802,7 @@ def test_postgres_deletion_audit_history_enforces_time_window_and_hard_event_cap
             max_events=2,
         )
 
-    assert history["matching_source_event_count"] == 3
+    assert history["candidate_source_event_count"] == 3
     assert history["returned_event_count"] == 2
     assert history["truncated"] is True
     assert MAX_HISTORY_EVENTS == 200
