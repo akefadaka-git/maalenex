@@ -1385,6 +1385,7 @@ def test_postgres_verification_route_persists_canonical_deletion_audit_event(mon
     approver_id = UUID(batch["approver_id"])
     policy = SimpleNamespace(version="synthetic-c3-policy")
 
+    monkeypatch.setattr(routes.settings, "cargo_evidence_deletion_enabled", True)
     monkeypatch.setattr(routes, "require_csrf", lambda *args, **kwargs: None)
     monkeypatch.setattr(routes, "_allowed", lambda *args, **kwargs: True)
     monkeypatch.setattr(routes, "_active_hold", lambda *args, **kwargs: None)
