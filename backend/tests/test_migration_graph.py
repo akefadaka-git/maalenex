@@ -12,7 +12,7 @@ def migration_scripts() -> ScriptDirectory:
 
 
 def test_consolidated_migration_history_has_one_head() -> None:
-    assert migration_scripts().get_heads() == ["0031_cargo_delete_intents"]
+    assert migration_scripts().get_heads() == ["0035_cargo_recovery_auditor_role"]
 
 
 def test_ledger_integrity_follows_publication_expiry():
@@ -118,3 +118,9 @@ def test_tenant_rls_follows_publication_views() -> None:
     rls = migration_scripts().get_revision("0023_geo_tenant_rls_permissions")
     assert rls is not None
     assert rls.down_revision == "0022_geo_publication_views"
+
+
+def test_cargo_recovery_auditor_role_follows_rate_limit_migration():
+    role = migration_scripts().get_revision("0035_cargo_recovery_auditor_role")
+    assert role is not None
+    assert role.down_revision == "0034_cargo_recovery_rate_limit"
