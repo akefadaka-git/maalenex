@@ -2,7 +2,9 @@
 
 Status: Authorization A producer implementation and Authorization B O1 read-only retrieval are implemented. See `docs/cargo/C3_O1_AUDIT_HISTORY_RETRIEVAL.md` for the retrieval contract and exact-SHA acceptance record.
 
-Inspection baseline: `f9fdd1f652f8acf650b3086976cc101246c005cb`\nImplementation source: `a41fddecc7143262b5b5163198a3f841d12345c3`\nLatest acceptance SHA: `3c33a916adf28c29d1c227c5e54dca3ba564ee06`
+Inspection baseline: `f9fdd1f652f8acf650b3086976cc101246c005cb`
+Implementation source: `a41fddecc7143262b5b5163198a3f841d12345c3`
+Latest acceptance SHA: `3c33a916adf28c29d1c227c5e54dca3ba564ee06`
 Related boundary decision: `docs/cargo/C3_O1_O2_AUDIT_HISTORY_BOUNDARY.md`
 
 ## 1. Purpose and scope
@@ -139,7 +141,26 @@ Never expose raw actor/resource/request/correlation IDs, evidence identifiers, o
 
 Do not return all `metadata_redacted` wholesale. Project individual approved fields. Existing recursive redaction must be hardened/tested for nested dictionaries inside lists before any metadata-derived field is considered.
 
-## 7. Producer-coverage reporting\n\n### 7.1 Implemented producer coverage\n\nAll eight Authorization A event contracts are now `verified` at the producer/persistence layer: each producer path is exercised through a PostgreSQL-backed route test and the committed `AuditEvent` is queried by canonical resource identity and correlation ID. The coverage is:\n\n| Event contract | PostgreSQL producer path exercised | Coverage |\n|---|---|---|\n| `deletion_verified` | Independent verification route | `verified` |\n| `deletion_approved` | Initial approval/intent preparation route | `verified` |\n| `deletion_execution_started` | Atomic execution-claim route | `verified` |\n| `deletion_provider_outcome` | Provider result path | `verified` |\n| `deletion_reconciliation_started` | Expired-lease reconciliation path | `verified` |\n| `deletion_reconciliation_completed` | Expired-lease reconciliation result path | `verified` |\n| `deletion_manual_review_entered` | Reconciliation-to-manual-review transition | `verified` |\n| `deletion_cancelled` | Fresh final-boundary policy failure path | `verified` |\n\nThe existing five evidence-scoped lifecycle event types retain their previously observed source-level coverage and are not retroactively correlated to a deletion request. This implementation does not rewrite legacy append-only audit rows.\n\n### 7.2 Coverage semantics
+## 7. Producer-coverage reporting
+
+### 7.1 Implemented producer coverage
+
+All eight Authorization A event contracts are now `verified` at the producer/persistence layer: each producer path is exercised through a PostgreSQL-backed route test and the committed `AuditEvent` is queried by canonical resource identity and correlation ID. The coverage is:
+
+| Event contract | PostgreSQL producer path exercised | Coverage |
+|---|---|---|
+| `deletion_verified` | Independent verification route | `verified` |
+| `deletion_approved` | Initial approval/intent preparation route | `verified` |
+| `deletion_execution_started` | Atomic execution-claim route | `verified` |
+| `deletion_provider_outcome` | Provider result path | `verified` |
+| `deletion_reconciliation_started` | Expired-lease reconciliation path | `verified` |
+| `deletion_reconciliation_completed` | Expired-lease reconciliation result path | `verified` |
+| `deletion_manual_review_entered` | Reconciliation-to-manual-review transition | `verified` |
+| `deletion_cancelled` | Fresh final-boundary policy failure path | `verified` |
+
+The existing five evidence-scoped lifecycle event types retain their previously observed source-level coverage and are not retroactively correlated to a deletion request. This implementation does not rewrite legacy append-only audit rows.
+
+### 7.2 Coverage semantics
 
 Coverage must be reported per operation/event contract, independently from the number of rows retrieved:
 
@@ -150,7 +171,13 @@ Coverage must be reported per operation/event contract, independently from the n
 
 A zero-row result is not evidence of no activity while producer coverage is missing, partial, or unverified. O1 must expose the coverage state and avoid a “complete history” claim unless all required producers are verified.
 
-### Transaction boundaries for the new producers\n\n- Verification, approval, execution-start, cancellation, and manual-review events share the transaction that commits their corresponding lifecycle state/claim.\n- Provider outcome and reconciliation phase events are committed through a separate `SessionLocal` audit transaction. This preserves durable phase evidence without committing the lifecycle session or releasing its evidence-row locks across provider/reconciliation boundaries.\n- Provider/reconciliation payloads contain only normalized outcome categories; arbitrary provider error strings and request identifiers are not copied into the new event metadata.\n\n## 8. Required tests before O1 audit-history acceptance
+### Transaction boundaries for the new producers
+
+- Verification, approval, execution-start, cancellation, and manual-review events share the transaction that commits their corresponding lifecycle state/claim.
+- Provider outcome and reconciliation phase events are committed through a separate `SessionLocal` audit transaction. This preserves durable phase evidence without committing the lifecycle session or releasing its evidence-row locks across provider/reconciliation boundaries.
+- Provider/reconciliation payloads contain only normalized outcome categories; arbitrary provider error strings and request identifiers are not copied into the new event metadata.
+
+## 8. Required tests before O1 audit-history acceptance
 
 PostgreSQL-backed tests must prove:
 
