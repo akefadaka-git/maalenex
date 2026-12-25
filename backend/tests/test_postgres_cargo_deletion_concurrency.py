@@ -28,6 +28,113 @@ from app.domains.identity.models import User
 from app.domains.organizations.models import Organization
 from app.routers import cargo_evidence_lifecycle as routes
 
+
+
+def test_postgres_recovery_observability_reports_existing_states_and_diagnostics():
+    from sqlalchemy import event
+
+    from app.domains.cargo.recovery_observability import (
+        RECOVERY_STATES,
+        build_recovery_observability_snapshot,
+    )
+
+    seeded = _seed_intents(count=len(RECOVERY_STATES))
+    observed_at = datetime.now(UTC)
+    by_state = dict(zip(RECOVERY_STATES, seeded, strict=True))
+
+    with SessionLocal() as db:
+        for state, (intent_id_text, request_id_text) in by_state.items():
+            intent = db.get(CargoDeliveryEvidenceDeletionIntent, UUID(intent_id_text))
+            deletion_request = db.get(
+                CargoDeliveryEvidenceDeletionRequest, UUID(request_id_text),
+            )
+            assert intent is not None and deletion_request is not None
+            intent.state = state
+            intent.updated_at = observed_at - timedelta(hours=2)
+            intent.attempt_count = 1
+            intent.started_at = observed_at - timedelta(hours=3)
+            if state == "executing":
+                intent.lease_owner = "synthetic-expired-observer"
+                intent.lease_expires_at = observed_at - timedelta(minutes=5)
+                intent.started_at = None
+            elif state == "outcome_unknown":
+                intent.updated_at = observed_at - timedelta(minutes=20)
+            elif state == "manual_review":
+                intent.lease_owner = "synthetic-retained-observer"
+                intent.lease_expires_at = observed_at + timedelta(minutes=5)
+                deletion_request.created_at = observed_at - timedelta(hours=25)
+            elif state == "completed":
+                # Deliberately inconsistent request/evidence facts exercise diagnostics.
+                intent.storage_outcome = "deleted"
+                deletion_request.status = "requested"
+            elif state == "cancelled":
+                # A completed request without tombstone/certificate is intentionally seeded.
+                deletion_request.status = "completed"
+                evidence = db.get(CargoDeliveryEvidence, deletion_request.evidence_id)
+                assert evidence is not None
+                evidence.lifecycle_state = "deleted"
+                evidence.storage_deleted_at = observed_at
+                intent.storage_outcome = "deleted"
+        db.commit()
+
+    engine = SessionLocal.kw["bind"]
+    statements = []
+
+    def capture_sql(_conn, _cursor, statement, _parameters, _context, _executemany):
+        statements.append(statement.lstrip().split(None, 1)[0].upper())
+
+    event.listen(engine, "before_cursor_execute", capture_sql)
+    try:
+        with SessionLocal() as db:
+            snapshot = build_recovery_observability_snapshot(
+                db, observed_at=observed_at, finding_limit=100,
+            )
+    finally:
+        event.remove(engine, "before_cursor_execute", capture_sql)
+
+    assert snapshot["summary"]["intent_counts_by_state"] == {
+        state: 1 for state in RECOVERY_STATES
+    }
+    assert snapshot["summary"]["attempt_count_sum"] == len(RECOVERY_STATES)
+    assert snapshot["summary"]["expired_lease_count"] == 1
+    assert snapshot["summary"]["unexpected_retained_lease_count"] == 1
+    assert snapshot["summary"]["manual_review_count"] == 1
+    assert snapshot["aging"]["outcome_unknown_count"] == 1
+    assert snapshot["reconciliation"]["separate_event_ledger_available"] is False
+    assert snapshot["attempts"]["history_available"] is False
+    assert {
+        "C3-OBS-001", "C3-OBS-002", "C3-OBS-003", "C3-OBS-004",
+        "C3-OBS-005", "C3-OBS-006", "C3-OBS-007", "C3-OBS-008",
+        "C3-OBS-009",
+    }.issubset(snapshot["finding_counts_by_code"])
+    assert all(statement == "SELECT" for statement in statements), statements
+
+
+def test_postgres_recovery_observability_bounds_findings_without_losing_counts():
+    from app.domains.cargo.recovery_observability import (
+        build_recovery_observability_snapshot,
+    )
+
+    seeded = _seed_intents(count=3, initial_state="executing")
+    observed_at = datetime.now(UTC)
+    with SessionLocal() as db:
+        for intent_id_text, _request_id_text in seeded:
+            intent = db.get(CargoDeliveryEvidenceDeletionIntent, UUID(intent_id_text))
+            assert intent is not None
+            intent.lease_owner = "synthetic-expired-observer"
+            intent.lease_expires_at = observed_at - timedelta(minutes=5)
+        db.commit()
+
+    with SessionLocal() as db:
+        snapshot = build_recovery_observability_snapshot(
+            db, observed_at=observed_at, finding_limit=1,
+        )
+
+    assert snapshot["finding_counts_by_code"]["C3-OBS-001"] == 3
+    assert len(snapshot["integrity_findings"]) == 1
+    assert snapshot["findings_truncated"] is True
+
+
 pytestmark = pytest.mark.skipif(
     os.environ.get("RUN_POSTGRES_INTEGRATION") != "1",
     reason="Requires the isolated PostgreSQL CI service.",
