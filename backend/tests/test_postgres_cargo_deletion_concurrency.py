@@ -1273,3 +1273,103 @@ def test_postgres_classification_downgrade_refuses_to_truncate_persisted_value(m
         assert columns["classification_status"]["type"].length == 48
         assert persisted_value == oversized_value
         db.rollback()
+
+
+def test_postgres_recovery_observability_uses_manual_review_state_age_not_request_age():
+    from app.domains.cargo.recovery_observability import build_recovery_observability_snapshot
+
+    seeded = _seed_intents(count=2)
+    observed_at = datetime.now(UTC)
+    with SessionLocal() as db:
+        recent_id, recent_request_id = seeded[0]
+        stale_id, stale_request_id = seeded[1]
+        recent = db.get(CargoDeliveryEvidenceDeletionIntent, UUID(recent_id))
+        recent_request = db.get(CargoDeliveryEvidenceDeletionRequest, UUID(recent_request_id))
+        stale = db.get(CargoDeliveryEvidenceDeletionIntent, UUID(stale_id))
+        stale_request = db.get(CargoDeliveryEvidenceDeletionRequest, UUID(stale_request_id))
+        assert recent is not None and recent_request is not None
+        assert stale is not None and stale_request is not None
+        recent.state = "manual_review"
+        recent.updated_at = observed_at - timedelta(minutes=10)
+        recent_request.created_at = observed_at - timedelta(days=30)
+        stale.state = "manual_review"
+        stale.updated_at = observed_at - timedelta(hours=25)
+        stale_request.created_at = observed_at - timedelta(minutes=5)
+        db.commit()
+
+    with SessionLocal() as db:
+        snapshot = build_recovery_observability_snapshot(db, observed_at=observed_at)
+
+    assert snapshot["aging"]["manual_review_oldest_seconds"] == 25 * 60 * 60
+    assert snapshot["finding_counts_by_code"]["C3-OBS-003"] == 1
+
+
+def test_postgres_recovery_observability_prioritizes_critical_findings_over_warnings():
+    from app.domains.cargo.recovery_observability import build_recovery_observability_snapshot
+
+    seeded = _seed_intents(count=4)
+    observed_at = datetime.now(UTC)
+    with SessionLocal() as db:
+        for intent_id, _request_id in seeded[:3]:
+            intent = db.get(CargoDeliveryEvidenceDeletionIntent, UUID(intent_id))
+            assert intent is not None
+            intent.state = "executing"
+            intent.lease_owner = "synthetic-expired-observer"
+            intent.lease_expires_at = observed_at - timedelta(minutes=5)
+        _critical_intent_id, critical_request_id = seeded[3]
+        critical_request = db.get(
+            CargoDeliveryEvidenceDeletionRequest, UUID(critical_request_id),
+        )
+        assert critical_request is not None
+        critical_request.status = "completed"
+        db.commit()
+
+    with SessionLocal() as db:
+        snapshot = build_recovery_observability_snapshot(
+            db, observed_at=observed_at, finding_limit=1,
+        )
+
+    assert snapshot["finding_counts_by_code"]["C3-OBS-001"] == 3
+    assert snapshot["finding_counts_by_code"]["C3-OBS-004"] == 1
+    assert len(snapshot["integrity_findings"]) == 1
+    assert snapshot["integrity_findings"][0]["code"] == "C3-OBS-004"
+    assert snapshot["findings_truncated"] is True
+
+
+def test_postgres_recovery_observability_flags_unverified_or_unissued_certificates():
+    from app.domains.cargo.recovery_observability import build_recovery_observability_snapshot
+
+    seeded = _seed_intents(count=2)
+    observed_at = datetime.now(UTC)
+    with SessionLocal() as db:
+        for index, (_intent_id, request_id) in enumerate(seeded):
+            deletion_request = db.get(
+                CargoDeliveryEvidenceDeletionRequest, UUID(request_id),
+            )
+            assert deletion_request is not None
+            deletion_request.status = "completed"
+            tombstone = CargoDeliveryEvidenceTombstone(
+                evidence_digest=f"{index + 1:064x}",
+                deletion_request_id=deletion_request.id,
+                policy_version="synthetic-c3-policy",
+                legal_basis_reference="synthetic-legal-basis",
+                copy_reconciliation_status="verified",
+                deleted_at=observed_at,
+            )
+            db.add(tombstone)
+            db.flush()
+            db.add(CargoDeliveryEvidenceDestructionCertificate(
+                tombstone_id=tombstone.id,
+                certificate_reference=f"SYNTHETIC-CERT-{index}",
+                verification_status="pending" if index == 0 else "verified",
+                issued_at=None,
+            ))
+        db.commit()
+
+    with SessionLocal() as db:
+        snapshot = build_recovery_observability_snapshot(db, observed_at=observed_at)
+
+    assert snapshot["finding_counts_by_code"]["C3-OBS-005"] == 2
+    assert sum(item["code"] == "C3-OBS-005" for item in snapshot["integrity_findings"]) == 2
+    assert snapshot["reference_policy"]["anonymization"] is False
+    assert snapshot["reference_policy"]["stable_across_snapshots"] is True
