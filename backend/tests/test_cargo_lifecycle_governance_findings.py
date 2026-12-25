@@ -11,14 +11,18 @@ from app.routers import cargo_evidence_lifecycle as routes
 
 
 class FakeDB:
-    def __init__(self, scalars=()):
+    def __init__(self, scalars=(), audit_events=()):
         self.values = list(scalars)
+        self.audit_events = list(audit_events)
         self.added = []
         self.commits = 0
         self.flushes = 0
 
     def scalar(self, statement):
         return self.values.pop(0) if self.values else None
+
+    def scalars(self, statement):
+        return SimpleNamespace(all=lambda: self.audit_events)
 
     def add(self, value):
         self.added.append(value)
@@ -133,3 +137,57 @@ def test_ordinary_hold_release_requires_three_distinct_people(monkeypatch, relea
     assert error.value.status_code == 409
     assert hold.released_at is None
     assert db.commits == 0
+
+
+@pytest.mark.parametrize(
+    ("review_outcome", "expected_status"),
+    [("reviewed", 409), ("release_recommended", 200)],
+)
+def test_ordinary_hold_release_requires_explicit_dpo_release_recommendation(
+    monkeypatch, review_outcome, expected_status,
+):
+    issuer, reviewer, releaser = uuid4(), uuid4(), uuid4()
+    hold = SimpleNamespace(
+        id=uuid4(), evidence_id=uuid4(), released_at=None,
+        case_reference="LEGAL-CASE-REVIEW-001",
+        issued_by=issuer, dpo_reviewed_by=reviewer,
+        dpo_reviewed_at=datetime.now(UTC),
+    )
+    evidence = SimpleNamespace(
+        id=hold.evidence_id, lifecycle_state="held",
+        delivery_proof_id=uuid4(), verified_at=datetime.now(UTC),
+        carrier_organization_id=uuid4(), dispatch_id=uuid4(),
+    )
+    review_event = SimpleNamespace(metadata_redacted={
+        "hold_id": str(hold.id),
+        "review_outcome": review_outcome,
+    })
+    db = FakeDB([hold, evidence, hold, None], audit_events=[review_event])
+    monkeypatch.setattr(routes, "_allowed", lambda *args, **kwargs: True)
+    monkeypatch.setattr(routes, "require_csrf", lambda *args, **kwargs: None)
+    monkeypatch.setattr(routes, "_audit", lambda *args, **kwargs: None)
+
+    if expected_status == 409:
+        with pytest.raises(HTTPException) as error:
+            routes.release_evidence_hold(
+                hold.id,
+                routes.EvidenceHoldRelease(note="Release after independent review."),
+                SimpleNamespace(),
+                actor(releaser),
+                db,
+            )
+        assert error.value.status_code == 409
+        assert hold.released_at is None
+        assert db.commits == 0
+    else:
+        result = routes.release_evidence_hold(
+            hold.id,
+            routes.EvidenceHoldRelease(note="Release after independent review."),
+            SimpleNamespace(),
+            actor(releaser),
+            db,
+        )
+        assert result["status"] == "released"
+        assert hold.released_by == releaser
+        assert hold.released_at is not None
+        assert db.commits == 1

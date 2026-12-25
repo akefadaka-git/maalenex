@@ -665,6 +665,18 @@ def release_evidence_hold(
         raise HTTPException(status_code=409, detail="DPO suspensions must use the independently audited suspension-release endpoint.")
     if hold.dpo_reviewed_at is None or hold.dpo_reviewed_by is None:
         raise HTTPException(status_code=409, detail="DPO oversight must be recorded before hold release.")
+    review_events = db.scalars(select(AuditEvent).where(
+        AuditEvent.event_type == "cargo.delivery_evidence.hold_dpo_reviewed",
+        AuditEvent.resource_id == str(evidence.id),
+        AuditEvent.actor_id == str(hold.dpo_reviewed_by),
+    ).order_by(AuditEvent.occurred_at.desc()).limit(50)).all()
+    latest_review = next(
+        (event for event in review_events
+         if (event.metadata_redacted or {}).get("hold_id") == str(hold.id)),
+        None,
+    )
+    if latest_review is None or (latest_review.metadata_redacted or {}).get("review_outcome") != "release_recommended":
+        raise HTTPException(status_code=409, detail="The recorded independent DPO review must explicitly recommend release.")
     if context.user.id in {hold.issued_by, hold.dpo_reviewed_by}:
         raise HTTPException(
             status_code=409,

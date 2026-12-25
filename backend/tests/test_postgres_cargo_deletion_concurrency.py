@@ -985,3 +985,184 @@ def test_postgres_hold_created_in_claim_relock_gap_blocks_storage_delete(monkeyp
         assert evidence.lifecycle_state == "held"
         assert active_holds == 1
         assert tombstones == 0
+
+
+def test_postgres_rights_request_created_in_claim_relock_gap_blocks_storage_delete(monkeypatch):
+    """A rights request committed after T2 must be observed before the storage call."""
+    from threading import current_thread
+    from types import SimpleNamespace
+
+    _intent_id, request_id = _seed_intents(count=1)[0]
+    batch = _SEEDED_BATCHES[-1]
+    evidence_id = UUID(batch["evidence_ids"][0])
+    approver_id = UUID(batch["approver_id"])
+    requester_id = UUID(batch["user_ids"][0])
+    now = datetime.now(UTC)
+    with SessionLocal() as db:
+        db.add(CargoDeliveryEvidenceClassification(
+            evidence_id=evidence_id,
+            classification_version=f"c3-rights-gap-{uuid4().hex[:16]}",
+            personal_data_overlay=False,
+            sensitive_data_overlay=False,
+            status="reviewed",
+            classified_by=requester_id,
+            classified_at=now,
+        ))
+        db.commit()
+
+    target = SimpleNamespace(
+        provider="s3_compatible_unversioned",
+        endpoint_fingerprint="a" * 64,
+        bucket="synthetic-c3-bucket",
+        region="synthetic-region",
+    )
+    policy = SimpleNamespace(
+        version="synthetic-c3-policy",
+        legal_validation_reference="synthetic-legal",
+    )
+    decision = SimpleNamespace(
+        allowed=True,
+        policy_version="cargo-deletion-v1",
+        decision_code="deletion_allowed",
+        reason_codes=(),
+    )
+    claim_commit_reached = Event()
+    mutation_committed = Event()
+    calls = {"delete": 0}
+
+    monkeypatch.setattr(routes.settings, "cargo_evidence_deletion_enabled", True)
+    monkeypatch.setattr(routes, "require_csrf", lambda *args, **kwargs: None)
+    monkeypatch.setattr(routes, "_allowed", lambda *args, **kwargs: True)
+    monkeypatch.setattr(routes, "_active_policy", lambda *args, **kwargs: policy)
+    monkeypatch.setattr(routes, "build_deletion_facts", lambda *args, **kwargs: object())
+    monkeypatch.setattr(routes, "evaluate_deletion", lambda *args, **kwargs: decision)
+    monkeypatch.setattr(routes, "prepare_cargo_delivery_delete_target", lambda **kwargs: target)
+    monkeypatch.setattr(routes, "cargo_delete_target_matches_intent", lambda **kwargs: True)
+    monkeypatch.setattr(routes, "_audit", lambda *args, **kwargs: None)
+
+    def execute(**kwargs):
+        calls["delete"] += 1
+        pytest.fail("A newly committed rights request must block the storage DELETE.")
+
+    monkeypatch.setattr(routes, "execute_cargo_delivery_delete", execute)
+    monkeypatch.setattr(
+        routes,
+        "reconcile_cargo_delivery_delete",
+        lambda **kwargs: pytest.fail("No provider call means no reconciliation."),
+    )
+
+    def pause_approval_after_claim_commit(session):
+        if current_thread().name.startswith("c3-rights-approval") and not claim_commit_reached.is_set():
+            claim_commit_reached.set()
+            assert mutation_committed.wait(timeout=15), (
+                "concurrent rights request did not commit in the claim/re-lock gap"
+            )
+
+    event.listen(SQLAlchemySession, "after_commit", pause_approval_after_claim_commit)
+    try:
+        def approve():
+            with SessionLocal() as db:
+                return routes.approve_and_execute_evidence_deletion(
+                    UUID(request_id),
+                    routes.EvidenceDeletionApproval(confirmation="approve"),
+                    SimpleNamespace(),
+                    SimpleNamespace(user=SimpleNamespace(id=approver_id)),
+                    db,
+                )
+
+        def create_rights_request():
+            assert claim_commit_reached.wait(timeout=15), "approval did not commit its execution claim"
+            with SessionLocal() as db:
+                result = routes.create_evidence_rights_request(
+                    evidence_id,
+                    routes.EvidenceRightsRequestCreate(
+                        request_type="erasure",
+                        requester_reference="SYNTHETIC-CLAIM-GAP-001",
+                    ),
+                    SimpleNamespace(),
+                    SimpleNamespace(user=SimpleNamespace(id=requester_id)),
+                    db,
+                )
+                mutation_committed.set()
+                return result
+
+        with ThreadPoolExecutor(max_workers=2, thread_name_prefix="c3-rights-approval") as pool:
+            approval_future = pool.submit(approve)
+            mutation_future = pool.submit(create_rights_request)
+            approval_result = approval_future.result(timeout=25)
+            mutation_result = mutation_future.result(timeout=25)
+    finally:
+        event.remove(SQLAlchemySession, "after_commit", pause_approval_after_claim_commit)
+
+    assert mutation_result["assessment_status"] == "pending"
+    assert approval_result["status"] == "manual_review"
+    assert approval_result["storage_outcome"] == "unknown"
+    assert calls == {"delete": 0}
+
+    with SessionLocal() as db:
+        intent = db.scalar(select(CargoDeliveryEvidenceDeletionIntent).where(
+            CargoDeliveryEvidenceDeletionIntent.deletion_request_id == UUID(request_id)
+        ))
+        deletion_request = db.get(CargoDeliveryEvidenceDeletionRequest, UUID(request_id))
+        evidence = db.get(CargoDeliveryEvidence, evidence_id)
+        rights_requests = db.scalars(select(CargoDeliveryEvidenceRightsRequest).where(
+            CargoDeliveryEvidenceRightsRequest.evidence_id == evidence_id,
+            CargoDeliveryEvidenceRightsRequest.assessment_status == "pending",
+            CargoDeliveryEvidenceRightsRequest.closed_at.is_(None),
+        )).all()
+        assert intent is not None and intent.state == "manual_review"
+        assert intent.last_error_code == "governance_interlock_changed_before_storage"
+        assert intent.lease_owner is None and intent.lease_expires_at is None
+        assert deletion_request.status == "requested"
+        assert evidence.storage_deleted_at is None
+        assert evidence.lifecycle_state == "attached"
+        assert len(rights_requests) == 1
+
+
+def test_postgres_classification_downgrade_refuses_to_truncate_persisted_value(monkeypatch):
+    """The 0032 guard must preserve both the wide schema and long persisted values."""
+    from importlib.util import module_from_spec, spec_from_file_location
+    from pathlib import Path
+
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    from sqlalchemy import inspect, update
+
+    _intent_id, _request_id = _seed_intents(count=1)[0]
+    evidence_id = UUID(_SEEDED_BATCHES[-1]["evidence_ids"][0])
+    oversized_value = "accounting_document_pending_dpo"
+    with SessionLocal() as db:
+        db.execute(update(CargoDeliveryEvidence).where(
+            CargoDeliveryEvidence.id == evidence_id
+        ).values(classification_status=oversized_value))
+        db.commit()
+
+    migration_path = (
+        Path(__file__).parents[1]
+        / "migrations"
+        / "versions"
+        / "0032_cargo_class_status.py"
+    )
+    spec = spec_from_file_location("c3_cargo_class_status_migration", migration_path)
+    migration = module_from_spec(spec)
+    spec.loader.exec_module(migration)
+
+    with SessionLocal() as db:
+        connection = db.connection()
+        operations = Operations(MigrationContext.configure(connection))
+        monkeypatch.setattr(migration, "op", operations)
+        with pytest.raises(
+            RuntimeError,
+            match="Refusing to narrow classification_status while values exceed 24 characters",
+        ):
+            migration.downgrade()
+
+        columns = {column["name"]: column for column in inspect(connection).get_columns(
+            "cargo_delivery_evidence"
+        )}
+        persisted_value = db.scalar(select(CargoDeliveryEvidence.classification_status).where(
+            CargoDeliveryEvidence.id == evidence_id
+        ))
+        assert columns["classification_status"]["type"].length == 48
+        assert persisted_value == oversized_value
+        db.rollback()
