@@ -66,6 +66,7 @@ def test_postgres_recovery_observability_reports_existing_states_and_diagnostics
             elif state == "completed":
                 # Deliberately inconsistent request/evidence facts exercise diagnostics.
                 intent.storage_outcome = "deleted"
+                intent.completed_at = observed_at
                 deletion_request.status = "requested"
             elif state == "cancelled":
                 # A completed request without tombstone/certificate is intentionally seeded.
