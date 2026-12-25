@@ -35,8 +35,8 @@ _SAFE_ROLE = re.compile(r"[A-Za-z0-9_.:-]{1,64}\Z")
 PRODUCER_COVERAGE = {
     "deletion_requested": "unverified",
     "deletion_decision_denied": "unverified",
-    "deletion_intent_prepared": "partial",
-    "deletion_recovery_required": "partial",
+    "deletion_intent_prepared": "unverified",
+    "deletion_recovery_required": "unverified",
     "deletion_completed": "unverified",
     "deletion_verified": "verified",
     "deletion_approved": "verified",
