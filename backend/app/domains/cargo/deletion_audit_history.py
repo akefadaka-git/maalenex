@@ -9,7 +9,10 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.domains.audit.models import AuditEvent
-from app.domains.cargo.evidence_lifecycle import CargoDeliveryEvidenceDeletionRequest
+from app.domains.cargo.evidence_lifecycle import (
+    CargoDeliveryEvidence,
+    CargoDeliveryEvidenceDeletionRequest,
+)
 
 CORE_EVENT_TYPES = (
     "cargo.delivery_evidence.deletion_requested",
@@ -142,6 +145,7 @@ def build_deletion_audit_history(
     observed_at: datetime | None = None,
     window_days: int = 3650,
     max_events: int = 100,
+    organization_id: UUID | None = None,
 ) -> dict:
     """Return a bounded event projection using SELECT statements only.
 
@@ -155,12 +159,16 @@ def build_deletion_audit_history(
     if not 1 <= max_events <= MAX_HISTORY_EVENTS:
         raise ValueError(f"max_events must be between 1 and {MAX_HISTORY_EVENTS}")
 
-    request_row = db.execute(
-        select(
-            CargoDeliveryEvidenceDeletionRequest.id,
-            CargoDeliveryEvidenceDeletionRequest.evidence_id,
-        ).where(CargoDeliveryEvidenceDeletionRequest.id == deletion_request_id)
-    ).one_or_none()
+    request_query = select(
+        CargoDeliveryEvidenceDeletionRequest.id,
+        CargoDeliveryEvidenceDeletionRequest.evidence_id,
+    ).where(CargoDeliveryEvidenceDeletionRequest.id == deletion_request_id)
+    if organization_id is not None:
+        request_query = request_query.join(
+            CargoDeliveryEvidence,
+            CargoDeliveryEvidence.id == CargoDeliveryEvidenceDeletionRequest.evidence_id,
+        ).where(CargoDeliveryEvidence.carrier_organization_id == organization_id)
+    request_row = db.execute(request_query).one_or_none()
     if request_row is None:
         raise LookupError("deletion request not found")
 

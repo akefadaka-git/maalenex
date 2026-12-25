@@ -184,3 +184,19 @@ def revoke_current_staff_session(
     response.delete_cookie(CSRF_COOKIE, path="/", samesite="lax")
     response.status_code = status.HTTP_204_NO_CONTENT
     return response
+
+
+
+def current_staff_context_readonly(
+    request: Request, db: Session = Depends(get_db),
+) -> StaffContext:
+    """Authenticate a read-only request without updating session activity metadata."""
+    try:
+        return resolve_staff_session(
+            db, raw_token=request.cookies.get(SESSION_COOKIE), touch_last_seen=False,
+        )
+    except AuthenticationError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required.",
+        )

@@ -132,7 +132,9 @@ def authenticate_staff(
                               session_token=session_token, csrf_token=csrf_token)
 
 
-def resolve_staff_session(db: Session, *, raw_token: str | None) -> StaffContext:
+def resolve_staff_session(
+    db: Session, *, raw_token: str | None, touch_last_seen: bool = True,
+) -> StaffContext:
     if not raw_token:
         raise AuthenticationError()
     now = _database_now(db)
@@ -147,7 +149,8 @@ def resolve_staff_session(db: Session, *, raw_token: str | None) -> StaffContext
     user = db.get(User, session.user_id)
     if user is None or user.status != "active":
         raise AuthenticationError()
-    session.last_seen_at = now
+    if touch_last_seen:
+        session.last_seen_at = now
     return StaffContext(user=user, session=session)
 
 

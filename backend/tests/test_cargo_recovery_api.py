@@ -1,0 +1,193 @@
+"""O2 authenticated and tenant-scoped C3 recovery API tests."""
+import os
+from datetime import UTC, datetime
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+from fastapi import HTTPException
+from sqlalchemy import select
+
+from app.db.session import SessionLocal
+from app.domains.cargo import deletion_audit_history, recovery_observability
+from app.domains.identity import authorization
+from app.domains.identity.models import Permission, Role, RoleAssignment, RolePermission, User
+from app.domains.organizations.models import Organization, OrganizationMembership
+from app.routers import auth as auth_routes
+from app.routers import cargo_recovery_observability as routes
+
+
+class _Result:
+    def one(self):
+        return (0, 0, None)
+
+    def first(self):
+        return None
+
+    def all(self):
+        return []
+
+    def one_or_none(self):
+        return None
+
+
+class _RecordingDB:
+    def __init__(self):
+        self.statements = []
+
+    def scalar(self, statement):
+        self.statements.append(str(statement))
+        return 0
+
+    def execute(self, statement):
+        self.statements.append(str(statement))
+        return _Result()
+
+
+def test_recovery_snapshot_applies_organization_filter_to_every_query():
+    db = _RecordingDB()
+    result = recovery_observability.build_recovery_observability_snapshot(
+        db, organization_id=uuid4(),
+    )
+    assert result["scope"] == "c3_recovery"
+    assert db.statements
+    assert all("carrier_organization_id" in statement for statement in db.statements)
+
+
+def test_deletion_history_lookup_is_tenant_scoped_before_returning_request():
+    db = _RecordingDB()
+    with pytest.raises(LookupError, match="deletion request not found"):
+        deletion_audit_history.build_deletion_audit_history(
+            db, deletion_request_id=uuid4(), organization_id=uuid4(),
+        )
+    assert len(db.statements) == 1
+    assert "carrier_organization_id" in db.statements[0]
+
+
+def test_snapshot_route_denies_without_explicit_organization_permission(monkeypatch):
+    monkeypatch.setattr(routes, "has_organization_permission", lambda **_kwargs: False)
+    context = SimpleNamespace(user=SimpleNamespace(id=uuid4()))
+    with pytest.raises(HTTPException) as exc:
+        routes.read_recovery_snapshot(
+            organization_id=uuid4(), finding_limit=10, context=context, db=object(),
+        )
+    assert exc.value.status_code == 403
+
+
+def test_snapshot_route_passes_organization_scope_to_o1_service(monkeypatch):
+    organization_id = uuid4()
+    context = SimpleNamespace(user=SimpleNamespace(id=uuid4()))
+    captured = {}
+    monkeypatch.setattr(routes, "has_organization_permission", lambda **_kwargs: True)
+
+    def build(_db, **kwargs):
+        captured.update(kwargs)
+        return {"scope": "c3_recovery", "summary": {}}
+
+    monkeypatch.setattr(routes, "build_recovery_observability_snapshot", build)
+    result = routes.read_recovery_snapshot(
+        organization_id=organization_id, finding_limit=25, context=context, db=object(),
+    )
+    assert result["scope"] == "c3_recovery"
+    assert captured == {"finding_limit": 25, "organization_id": organization_id}
+
+
+def test_history_route_passes_organization_scope_and_bounds_to_o1_service(monkeypatch):
+    organization_id, request_id = uuid4(), uuid4()
+    context = SimpleNamespace(user=SimpleNamespace(id=uuid4()))
+    captured = {}
+    monkeypatch.setattr(routes, "has_organization_permission", lambda **_kwargs: True)
+
+    def build(_db, **kwargs):
+        captured.update(kwargs)
+        return {"scope": "c3_deletion_request_audit_history"}
+
+    monkeypatch.setattr(routes, "build_deletion_audit_history", build)
+    result = routes.read_deletion_audit_history(
+        organization_id=organization_id, request_id=request_id,
+        window_days=30, max_events=20, context=context, db=object(),
+    )
+    assert result["scope"] == "c3_deletion_request_audit_history"
+    assert captured == {
+        "deletion_request_id": request_id, "window_days": 30,
+        "max_events": 20, "organization_id": organization_id,
+    }
+
+
+def test_readonly_staff_context_does_not_touch_session_activity(monkeypatch):
+    observed = {}
+
+    def resolve(_db, *, raw_token, touch_last_seen=True):
+        observed.update(raw_token=raw_token, touch_last_seen=touch_last_seen)
+        return object()
+
+    monkeypatch.setattr(auth_routes, "resolve_staff_session", resolve)
+    request = SimpleNamespace(cookies={auth_routes.SESSION_COOKIE: "synthetic-session"})
+    result = auth_routes.current_staff_context_readonly(request, object())
+    assert result is not None
+    assert observed == {"raw_token": "synthetic-session", "touch_last_seen": False}
+
+
+@pytest.mark.skipif(
+    os.environ.get("RUN_POSTGRES_INTEGRATION") != "1",
+    reason="Requires the isolated PostgreSQL CI service.",
+)
+def test_organization_permission_requires_active_user_membership_organization_and_grant():
+    with SessionLocal.begin() as db:
+        suffix = uuid4().hex
+        user = User(
+            login_identifier=f"recovery-reader-{suffix}@maalenex.invalid",
+            display_name="Synthetic recovery reader", status="active",
+        )
+        organization = Organization(
+            organization_type="operator",
+            display_name=f"Synthetic recovery tenant {suffix}", status="approved",
+        )
+        role = Role(code=f"recovery.reader.{suffix}", description="Synthetic recovery reader")
+        permission = db.scalar(select(Permission).where(
+            Permission.code == routes.RECOVERY_READ_PERMISSION,
+        ))
+        assert permission is not None
+        db.add_all([user, organization, role])
+        db.flush()
+        membership = OrganizationMembership(
+            organization_id=organization.id, user_id=user.id, membership_status="active",
+        )
+        assignment = RoleAssignment(
+            user_id=user.id, role_id=role.id, organization_id=organization.id,
+        )
+        db.add_all([membership, assignment])
+        db.flush()
+        db.add(RolePermission(role_id=role.id, permission_id=permission.id))
+        db.flush()
+        assert authorization.has_organization_permission(
+            db, user_id=user.id, organization_id=organization.id,
+            permission_code=routes.RECOVERY_READ_PERMISSION,
+        )
+        membership.revoked_at = datetime.now(UTC)
+        db.flush()
+        assert not authorization.has_organization_permission(
+            db, user_id=user.id, organization_id=organization.id,
+            permission_code=routes.RECOVERY_READ_PERMISSION,
+        )
+        membership.revoked_at = None
+        assignment.revoked_at = datetime.now(UTC)
+        db.flush()
+        assert not authorization.has_organization_permission(
+            db, user_id=user.id, organization_id=organization.id,
+            permission_code=routes.RECOVERY_READ_PERMISSION,
+        )
+        assignment.revoked_at = None
+        organization.status = "suspended"
+        db.flush()
+        assert not authorization.has_organization_permission(
+            db, user_id=user.id, organization_id=organization.id,
+            permission_code=routes.RECOVERY_READ_PERMISSION,
+        )
+        organization.status = "approved"
+        user.status = "suspended"
+        db.flush()
+        assert not authorization.has_organization_permission(
+            db, user_id=user.id, organization_id=organization.id,
+            permission_code=routes.RECOVERY_READ_PERMISSION,
+        )
