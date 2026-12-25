@@ -36,8 +36,9 @@ class _RecordingDB:
         self.statements = []
 
     def scalar(self, statement):
-        self.statements.append(str(statement))
-        return 0
+        rendered = str(statement)
+        self.statements.append(rendered)
+        return None if "min(" in rendered.lower() else 0
 
     def execute(self, statement):
         self.statements.append(str(statement))
