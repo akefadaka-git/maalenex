@@ -1,6 +1,6 @@
 # C3 O1 Read-Only Audit-History Retrieval
 
-Status: implemented under the user's Authorization B; pending exact-SHA PostgreSQL acceptance. This is an internal O1 data-service capability, not an API endpoint.
+Status: implemented under Authorization B; exact-SHA PostgreSQL acceptance passed. This is an internal O1 data-service capability, not an API endpoint.
 
 ## Scope
 
@@ -80,3 +80,14 @@ Existing C3 snapshot and producer persistence tests remain in the same exact-SHA
 ## Authorization boundary
 
 Authorization B is limited to this O1 internal read-only retrieval service and its tests/documentation. O2 authenticated API exposure, tenant/permission enforcement at an API boundary, schema/index changes, legacy producer changes, backfills, and all recovery execution behavior remain outside scope and require separate authorization.
+
+
+## Exact-SHA acceptance
+
+- Tested SHA: `8c260071b1de32302232853f298cd7a66f0ac6d2`.
+- Workflow run #70 / ID `51746037882`: [C3 exact-SHA deletion decision acceptance](https://github.com/akefadaka-git/maalenex/actions/runs/51746037882).
+- PostgreSQL migration upgrade/downgrade/re-upgrade: passed.
+- JUnit: 118 passed, 0 failures, 0 errors, 0 skipped.
+- Ruff: all checks passed.
+- Artifact ID: `17832963264`; ZIP SHA-256: `96c62ebd5c3894a0610eb4ce1c17fc69974be5b5cae49921b9161d225c65b836`.
+- JUnit XML SHA-256: `c50ddc792a164d41d3f42f2852c38d79cd12dd2931b329e1ef535af4abbc2774`.
