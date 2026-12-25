@@ -1,7 +1,7 @@
 """Create the dedicated organization-scoped cargo recovery auditor role.
 
 Revision ID: 0035_cargo_recovery_auditor_role
-Revises: 0034_cargo_recovery_rate_limit
+Revises: 0034_cargo_recovery_rate
 """
 from uuid import uuid4
 
@@ -9,7 +9,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0035_cargo_recovery_auditor_role"
-down_revision = "0034_cargo_recovery_rate_limit"
+down_revision = "0034_cargo_recovery_rate"
 branch_labels = None
 depends_on = None
 
