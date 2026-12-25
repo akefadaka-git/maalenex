@@ -17,7 +17,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.db.session import get_db
+from app.db.session import SessionLocal, get_db
 from app.domains.audit.models import AuditEvent
 from app.domains.audit.service import record_event
 from app.domains.cargo.carrier_operations import CargoDeliveryProof
@@ -223,24 +223,37 @@ def _audit_manual_review(
     )
 
 
+def _persist_deletion_audit_event(
+    *, context: StaffContext, evidence: CargoDeliveryEvidence,
+    item: CargoDeliveryEvidenceDeletionRequest, action: str, outcome: str,
+    reason: str | None = None, metadata_extra: dict | None = None,
+) -> None:
+    """Commit a phase event independently without releasing lifecycle row locks."""
+    with SessionLocal() as audit_db:
+        _audit_deletion_request(
+            audit_db, context=context, evidence=evidence, item=item,
+            action=action, outcome=outcome, reason=reason,
+            metadata_extra=metadata_extra,
+        )
+        audit_db.commit()
+
+
 def _reconcile_cargo_deletion_with_audit(
     db: Session, *, context: StaffContext, evidence: CargoDeliveryEvidence,
     item: CargoDeliveryEvidenceDeletionRequest, target, operation_key: str,
 ):
-    """Record reconciliation phases around the existing single reconciliation call."""
-    _audit_deletion_request(
-        db, context=context, evidence=evidence, item=item,
+    """Record reconciliation phases without committing the lifecycle transaction."""
+    _persist_deletion_audit_event(
+        context=context, evidence=evidence, item=item,
         action="deletion_reconciliation_started", outcome="started",
     )
-    db.commit()
     result = reconcile_cargo_delivery_delete(target=target, operation_key=operation_key)
     normalized = result.outcome if result.outcome in {"deleted", "not_deleted", "unknown"} else "unknown"
-    _audit_deletion_request(
-        db, context=context, evidence=evidence, item=item,
+    _persist_deletion_audit_event(
+        context=context, evidence=evidence, item=item,
         action="deletion_reconciliation_completed", outcome=normalized,
         metadata_extra={"reconciliation_outcome": normalized},
     )
-    db.commit()
     return result
 
 
@@ -1218,7 +1231,7 @@ def approve_and_execute_evidence_deletion(
         if not _resolve_ambiguous_cargo_deletion(intent, reconciled, now=datetime.now(UTC)):
             _audit_manual_review(
                 db, context=context, evidence=evidence, item=item,
-                reason=intent.last_error_code or "reconciliation_unknown",
+                reason="reconciliation_outcome_ambiguous",
             )
             _audit(
                 db, context=context, evidence=evidence,
@@ -1240,7 +1253,7 @@ def approve_and_execute_evidence_deletion(
         if not _resolve_ambiguous_cargo_deletion(intent, reconciled, now=datetime.now(UTC)):
             _audit_manual_review(
                 db, context=context, evidence=evidence, item=item,
-                reason=intent.last_error_code or "reconciliation_unknown",
+                reason="reconciliation_outcome_ambiguous",
             )
             _audit(
                 db, context=context, evidence=evidence,
@@ -1398,7 +1411,6 @@ def approve_and_execute_evidence_deletion(
             outcome=normalized_provider_outcome,
             metadata_extra={"provider_outcome": normalized_provider_outcome},
         )
-        db.commit()
         if outcome.outcome == "unknown":
             outcome = _reconcile_cargo_deletion_with_audit(
                 db, context=context, evidence=evidence, item=item,
@@ -1412,7 +1424,7 @@ def approve_and_execute_evidence_deletion(
             if intent.state == "manual_review":
                 _audit_manual_review(
                     db, context=context, evidence=evidence, item=item,
-                    reason=intent.last_error_code or "provider_outcome_unknown",
+                    reason="provider_outcome_ambiguous",
                 )
             _audit(
                 db, context=context, evidence=evidence,
