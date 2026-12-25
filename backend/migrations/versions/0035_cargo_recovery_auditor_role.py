@@ -47,6 +47,8 @@ def upgrade() -> None:
 
     # This is the only grant created by this revision. RoleAssignment remains
     # empty: an administrator must assign the role to a specific organization.
+    # The API authorization dependency additionally requires active membership,
+    # active staff status, and an approved organization for every request.
     existing = bind.execute(
         sa.text(
             "SELECT id FROM access_role_permissions "
