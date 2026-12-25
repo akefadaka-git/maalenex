@@ -66,7 +66,7 @@ def test_deletion_history_lookup_is_tenant_scoped_before_returning_request():
 
 
 def test_snapshot_route_denies_without_explicit_organization_permission(monkeypatch):
-    monkeypatch.setattr(routes, "has_organization_permission", lambda **_kwargs: False)
+    monkeypatch.setattr(routes, "has_organization_permission", lambda *_args, **_kwargs: False)
     context = SimpleNamespace(user=SimpleNamespace(id=uuid4()))
     with pytest.raises(HTTPException) as exc:
         routes.read_recovery_snapshot(
@@ -79,7 +79,7 @@ def test_snapshot_route_passes_organization_scope_to_o1_service(monkeypatch):
     organization_id = uuid4()
     context = SimpleNamespace(user=SimpleNamespace(id=uuid4()))
     captured = {}
-    monkeypatch.setattr(routes, "has_organization_permission", lambda **_kwargs: True)
+    monkeypatch.setattr(routes, "has_organization_permission", lambda *_args, **_kwargs: True)
 
     def build(_db, **kwargs):
         captured.update(kwargs)
@@ -97,7 +97,7 @@ def test_history_route_passes_organization_scope_and_bounds_to_o1_service(monkey
     organization_id, request_id = uuid4(), uuid4()
     context = SimpleNamespace(user=SimpleNamespace(id=uuid4()))
     captured = {}
-    monkeypatch.setattr(routes, "has_organization_permission", lambda **_kwargs: True)
+    monkeypatch.setattr(routes, "has_organization_permission", lambda *_args, **_kwargs: True)
 
     def build(_db, **kwargs):
         captured.update(kwargs)
